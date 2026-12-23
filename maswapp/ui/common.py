@@ -1,0 +1,187 @@
+"""Shared pieces: the state every page looks at, background tasks, and settings forms."""
+import traceback
+
+from PySide6.QtCore import QObject, QSignalBlocker, Qt, QThread, Signal
+from PySide6.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QFormLayout, QLabel, QPushButton,
+                               QScrollArea, QSpinBox, QTableWidget, QVBoxLayout, QWidget)
+
+from ..core.geometry import suggest
+from ..core.project import Project
+
+
+class State(QObject):
+    """The open project. Pages change the project, then say what they changed."""
+    replaced = Signal()         # another project, or records added or removed
+    geometry = Signal()         # positions, edits or which records are used
+    settings = Signal()         # image settings
+    images = Signal()           # new images and picks
+    picks = Signal(int)         # picks of one position
+    profiles = Signal()         # new inversion results
+    selected = Signal(int)      # position shown on the dispersion and section pages
+    shot = Signal(int)          # record shown
+
+    def __init__(self):
+        super().__init__()
+        self.project = Project()
+        self.dirty = False
+        self.own_settings = False       # True once the user set zones, so they are not overwritten
+        self.position = 0
+        self.current_shot = 0
+        self.geometry.connect(self._geometry)
+        for s in (self.settings, self.images, self.picks, self.profiles):
+            s.connect(self._mark)
+
+    def _mark(self, *_):
+        self.dirty = True
+
+    def _geometry(self):
+        self.dirty = True
+        if not self.own_settings and not self.project.positions:
+            suggest(self.project)
+            self.settings.emit()
+
+    def open(self, project, own_settings):
+        self.project, self.own_settings = project, own_settings
+        self.position = self.current_shot = 0
+        self.replaced.emit()
+        self.dirty = False
+
+    def select(self, i):
+        if self.project.positions:
+            self.position = min(max(i, 0), len(self.project.positions) - 1)
+            self.selected.emit(self.position)
+
+    def select_shot(self, i):
+        if self.project.shots:
+            self.current_shot = min(max(i, 0), len(self.project.shots) - 1)
+            self.shot.emit(self.current_shot)
+
+
+class Task(QThread):
+    """Runs fn(progress, cancelled) away from the interface."""
+    progress = Signal(int, int)
+    done = Signal(object)
+    failed = Signal(str)
+
+    def __init__(self, fn, parent):
+        super().__init__(parent)
+        self.fn, self.stop = fn, False
+
+    def run(self):
+        try:
+            self.done.emit(self.fn(self.progress.emit, lambda: self.stop))
+        except ValueError as e:
+            self.failed.emit(str(e))
+        except Exception as e:
+            traceback.print_exc()
+            self.failed.emit(f"Unexpected error: {type(e).__name__}: {e}")
+
+
+def button(text, slot, main=False, tip=""):
+    b = QPushButton(text)
+    b.setProperty("main", main)
+    b.setToolTip(tip)
+    b.clicked.connect(lambda _=False: slot())
+    return b
+
+
+def soft(text):
+    w = QLabel(text)
+    w.setProperty("soft", True)
+    w.setWordWrap(True)
+    return w
+
+
+def notice():
+    w = QLabel()
+    w.setProperty("notice", True)
+    w.setWordWrap(True)
+    w.hide()
+    return w
+
+
+def number(value=0.0, low=-1e6, high=1e6, step=1.0, unit="", decimals=2):
+    w = QSpinBox() if decimals == 0 else QDoubleSpinBox()
+    if decimals:
+        w.setDecimals(decimals)
+    w.setRange(int(low) if decimals == 0 else low, int(high) if decimals == 0 else high)
+    w.setSingleStep(step if decimals else int(step))
+    w.setSuffix(f" {unit}" if unit else "")
+    w.setKeyboardTracking(False)
+    w.setValue(value)
+    w.setMinimumWidth(96)
+    return w
+
+
+class Form(QWidget):
+    """Spin boxes tied to the attributes of a settings object."""
+    changed = Signal()
+
+    def __init__(self, get, rows):
+        """rows: (attribute, label, unit, low, high, step, decimals, tip); decimals None = tick box."""
+        super().__init__()
+        self.get, self.w = get, {}
+        lay = QFormLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setLabelAlignment(Qt.AlignLeft)
+        for name, label, unit, low, high, step, dec, tip in rows:
+            if dec is None:
+                w = QCheckBox(label)
+                w.toggled.connect(lambda v, n=name: self._set(n, v))
+                lay.addRow(w)
+            else:
+                w = number(0, low, high, step, unit, dec)
+                w.valueChanged.connect(lambda v, n=name: self._set(n, v))
+                lay.addRow(label, w)
+                lay.labelForField(w).setToolTip(tip)
+            w.setToolTip(tip)
+            self.w[name] = w
+        self.load()
+
+    def _set(self, name, value):
+        setattr(self.get(), name, value)
+        self.changed.emit()
+
+    def load(self):
+        for name, w in self.w.items():
+            with QSignalBlocker(w):
+                v = getattr(self.get(), name)
+                w.setChecked(v) if isinstance(w, QCheckBox) else w.setValue(v)
+
+
+def side_panel(*widgets, width=290):
+    inner = QWidget()
+    lay = QVBoxLayout(inner)
+    for w in widgets:
+        lay.addWidget(w)
+    lay.addStretch(1)
+    area = QScrollArea()
+    area.setWidget(inner)
+    area.setWidgetResizable(True)
+    area.setFixedWidth(width)
+    area.setFrameShape(QScrollArea.NoFrame)
+    area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+    return area
+
+
+class Table(QTableWidget):
+    """Table that accepts a block of cells pasted from a spreadsheet."""
+    pasted = Signal(int, int, list)     # first row, first column, rows of texts
+
+    def keyPressEvent(self, e):
+        if e.key() == Qt.Key_V and e.modifiers() & (Qt.ControlModifier | Qt.MetaModifier):
+            text = QApplication.clipboard().text().rstrip("\n\r")
+            if text and self.currentRow() >= 0:
+                rows = [line.split("\t") for line in text.splitlines()]
+                self.pasted.emit(self.currentRow(), self.currentColumn(), rows)
+            return
+        super().keyPressEvent(e)
+
+
+def to_number(text):
+    """A typed or pasted number; accepts a decimal comma. None if it is not a finite number."""
+    try:
+        v = float(text.strip().replace(",", "."))
+        return v if abs(v) < 1e9 else None
+    except ValueError:
+        return None

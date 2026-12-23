@@ -1,0 +1,143 @@
+"""The real window, driven by mouse and handlers, without a screen."""
+import os
+import time
+
+import numpy as np
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6.QtWidgets")
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from maswapp.ui import style
+from maswapp.ui.main import MainWindow
+
+
+@pytest.fixture(scope="module")
+def win():
+    app = QApplication.instance() or QApplication([])
+    style.apply(app)
+    w = MainWindow()
+    w.show()
+    w.demo()
+    w.state.project.image.step, w.state.project.image.resamples = 24.0, 5
+    w.state.settings.emit()
+    w.make_images()
+    wait(w)
+    yield w
+    w.state.dirty = False
+    w.close()
+
+
+def pump(s=0.05):
+    end = time.time() + s
+    while time.time() < end:
+        QApplication.processEvents()
+
+
+def wait(w):
+    while w.task:
+        pump()
+    pump()
+
+
+def spot(plot, x, y):
+    """Widget point of a data position."""
+    return plot.mapFromScene(plot.getViewBox().mapViewToScene(QPointF(x, y)))
+
+
+def drag(plot, a, b):
+    v = plot.viewport()
+    p, q = spot(plot, *a), spot(plot, *b)
+    QTest.mousePress(v, Qt.LeftButton, Qt.NoModifier, p)
+    for k in np.linspace(0, 1, 12):
+        QTest.mouseMove(v, QPoint(round(p.x() + k * (q.x() - p.x())), round(p.y() + k * (q.y() - p.y()))))
+        pump(0.03)
+    QTest.mouseRelease(v, Qt.LeftButton, Qt.NoModifier, q)
+    pump()
+
+
+def test_pick_erase_track_restore(win):
+    page, p = win.dispersion_page, win.state.project
+    win.tabs.setCurrentWidget(page)
+    win.state.select(0)
+    pump()
+    c, w = p.positions[0].curves["zone"], page.plots["zone"].w
+    page.snap.setChecked(False)
+    drag(w, (30, 300), (40, 300))
+    mid = (p.freqs > 31) & (p.freqs < 39)
+    assert np.allclose(c.pick[mid], 300, atol=6) and c.edited
+    page.tools.button(1).click()
+    drag(w, (30, 300), (40, 300))
+    assert np.isnan(c.pick[mid]).all()
+    page.tools.button(2).click()
+    QTest.mouseClick(w.viewport(), Qt.LeftButton, Qt.NoModifier, spot(w, 30, float(c.auto[p.freqs == 30][0])))
+    pump()
+    assert np.allclose(c.pick, c.auto, rtol=0.05)
+    page._restore()
+    assert not c.edited
+    page.tools.button(0).click()
+    page.snap.setChecked(True)
+
+
+def test_click_kills_trace(win):
+    win.tabs.setCurrentWidget(win.records_page)
+    win.state.select_shot(4)
+    pump(0.2)
+    s = win.state.project.shots[4]
+    QTest.mouseClick(win.records_page.plot.viewport(), Qt.LeftButton, Qt.NoModifier, spot(win.records_page.plot, 60, 0.4))
+    pump()
+    assert np.flatnonzero(s.dead).tolist() == [60]
+    assert win.state.project.images_stale and win.dispersion_page.stale.isVisibleTo(win.dispersion_page)
+    s.dead[60] = False
+    win.state.geometry.emit()
+    assert not win.state.project.images_stale
+
+
+def test_table_edit_and_paste(win):
+    page, shots = win.geometry_page, win.state.project.shots
+    was = [s.sx for s in shots]
+    page.shots.item(0, 3).setText("-3,5")
+    pump()
+    assert shots[0].sx == -3.5
+    page.shots.item(1, 0).setCheckState(Qt.Unchecked)
+    pump()
+    assert not shots[1].use
+    shots[1].use = True
+    page.shots.setCurrentCell(2, 3)
+    QApplication.clipboard().setText("7\n8\n")
+    QTest.keyClick(page.shots, Qt.Key_V, Qt.ControlModifier)
+    assert [s.sx for s in shots[2:5]] == [7, 8, was[4]]
+    page.shots.item(3, 3).setText("words")       # not a number: ignored
+    pump()
+    assert shots[3].sx == 8
+    for s, x in zip(shots, was):
+        s.sx = x
+    win.state.geometry.emit()
+
+
+def test_invert_save_open(win, tmp_path):
+    win.invert([1])
+    wait(win)
+    q = win.state.project.positions
+    assert set(q[1].profiles) == {"zone", "cmpcc"} and not q[0].profiles
+    f = str(tmp_path / "a.swd")
+    assert win.save_path(f) and not win.state.dirty
+    win.export_to(str(tmp_path))
+    assert (tmp_path / "section.png").stat().st_size > 10000
+    win.open_path(f)
+    wait(win)
+    assert win.state.project.path == f and win.state.project.positions[1].profiles
+    win.state.picks.emit(0)
+    assert win.state.dirty
+
+
+def test_new_project_is_empty(win):
+    win.state.dirty = False
+    win.new()
+    for i in range(4):
+        win.tabs.setCurrentIndex(i)
+        pump()
+    assert win.geometry_page.empty.isVisibleTo(win.geometry_page) and not win.section_page.all.isEnabled()

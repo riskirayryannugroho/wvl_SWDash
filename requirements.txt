@@ -1,0 +1,8 @@
+# Python 3.10 to 3.12: evodcinv 2.2.2 needs NumPy 1.x, which has no build for newer Python
+PySide6-Essentials==6.12.1
+pyqtgraph==0.14.0
+numpy==1.26.4
+scipy==1.17.1
+obspy==1.5.2
+disba==0.7.0
+evodcinv==2.2.2
