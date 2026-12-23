@@ -6,6 +6,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 
 ### Added
 - This change log.
+- Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
 
 ## 0.2.0 (2026-12-23)
 
