@@ -2,7 +2,7 @@
 
 What the project knows: why the app works the way it does, what was decided, what was tested, and what is still open. It is written so that a person or a new Claude session can continue without reading the project chats.
 
-It describes version 0.2.0, on 23 December 2026. The [README](../README.md) explains how to use the app, and the [change log](../CHANGELOG.md) lists what changed. When one of them disagrees with this page, trust the code first, and correct this page.
+It describes version 0.3.0, on 23 December 2026. The [README](../README.md) explains how to use the app, and the [change log](../CHANGELOG.md) lists what changed. When one of them disagrees with this page, trust the code first, and correct this page.
 
 1. [Decisions](#1-decisions)
 2. [Processing chain](#2-processing-chain)
@@ -34,6 +34,7 @@ Made by Ray on 22 and 23 December 2026.
 | CMPCC | The procedure of Hayashi and Suzuki (2004) |
 | Choice of method | Common Zone and CMPCC are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
+| Preprocessing | A step after import and geometry, with the trace tools of the ZondST2D manual that suit active-shot MASW |
 | Vs section page | Each 1D profile is shown or hidden by clicking |
 | Smoothing | The dispersion image and the picked curve can be smoothed. The Vs section is only interpolated for display, with no smoothing in the inversion for now |
 | Change log | Every change to the app is written in `CHANGELOG.md`, as part of the same work |
@@ -48,7 +49,7 @@ Made by Ray on 22 and 23 December 2026.
 | --- | --- | --- |
 | 1. Import | Reads SEG-2, SEG-Y and SU. Positions come from the headers when they look usable | `importers.py` |
 | 2. Geometry | Positions along one line, roll-along, coverage, and a check of positions against arrivals | `geometry.py` |
-| 3. Clean | Dead and reversed traces, stacking of repeats, optional mute | `line.py`, `geometry.py` |
+| 3. Preprocess | Dead and reversed traces, stacking and joining of records, timing, filters, mute | `preprocess.py`, `geometry.py`, `line.py` |
 | 4. Image | Common Zone or CMPCC gives one image per position | `methods.py`, `imaging.py` |
 | 5. Pick | Automatic ridge tracking with an uncertainty, then correction by hand | `methods.py`, `ui/dispersion.py` |
 | 6. Smooth | Optional smoothing of the picked curve | `smooth.py` |
@@ -56,6 +57,31 @@ Made by Ray on 22 and 23 December 2026.
 | 8. Section | Joins the profiles, applies the depth limit, exports | `section.py` |
 
 ## 3. Methods
+
+### Preprocessing
+
+The filters and the mute never change the recorded data. They are settings of the project, so they can be switched off at any time. All are off by default. They run in this order:
+
+1. Take the mean off each trace and correct its polarity (always).
+2. Remove the average in a moving window.
+3. Frequency filter: low pass, high pass, band pass or band reject.
+4. Wavelet noise removal.
+5. F-K filter: keep waves that travel away from the source between two velocities.
+6. AGC, which evens out the amplitude in time.
+7. Mute, by velocity for every record or drawn by hand for one.
+
+Common Zone and CMPCC treat each frequency on its own and use only its phase. This decides what helps:
+
+- **Start with bad traces and the mute.** Add a filter only if the pick uncertainty goes down.
+- **Average removal and the frequency filter** change the curve very little inside the pass band. Frequencies that are cut out are lost for picking.
+- **The F-K filter** can make noise look like a wave inside the velocity range. See the [field result](#field-line-the-true-ground-is-not-known).
+- **AGC** lifts noise as well as signal, and seldom helps.
+- **A mute that is too narrow** harms the low frequencies.
+- **Joining spreads of one source** is sound only when the source and the trigger repeat well. A time difference between the hits becomes a false phase.
+
+Every filter is symmetric in time, so it adds no phase shift of its own. Keep this rule for new filters. The ZondST2D manual names the F-K filter but does not describe it, so that design is ours.
+
+Left out on purpose: first-arrival picking, amplitude collection and reflection tools, which serve other methods, and gain per trace, which cannot change a result that uses only the phase.
 
 ### Common Zone
 
@@ -145,7 +171,7 @@ The two offset rules can conflict on short arrays. The app does not warn about t
 | Second layer | 280 m/s, 8 m thick | 240 m/s, 8 m thick |
 | Below | 450 m/s | 450 m/s |
 
-Version 0.2.0 with the suggested settings, run again for this page. Cells within 12 m of the change or below the depth limit are left out.
+Version 0.3.0 with the suggested settings and no filters, run again for this page. The results are the same as in version 0.2.0. Cells within 12 m of the change or below the depth limit are left out.
 
 | | Common Zone | CMPCC |
 | --- | --- | --- |
@@ -172,6 +198,11 @@ Measured before the app, on a similar line with 25 shots.
 
 The public test line of PAC, with 25 hammer shots and 96 receivers at 1.5 m. In the prototype the two methods agreed within 2 to 5% between about 35 and 77 m, and less well towards the ends. In the app, before the comparison was removed, they disagreed strongly near 113 to 119 m with uncorrected automatic picks. With no borehole, this shows consistency and not accuracy.
 
+Filters on the same line, tried while version 0.3.0 was built:
+
+- **F-K filter:** the picks became less certain at more than half of the positions checked.
+- **Band pass wider than the image band:** no change.
+
 **Not tested yet:** a line of our own, a site with a borehole, and the start files on Windows and macOS.
 
 ## 6. Lessons
@@ -185,6 +216,7 @@ The public test line of PAC, with 25 hammer shots and 96 receivers at 1.5 m. In 
 | evodcinv 2.2.2 fails with NumPy 2 | Fixes Python at 3.12 and NumPy below 2 |
 | swprocess installs PyQt5, beside the app's PySide6 | Leaves swprocess out. The imaging is our own code |
 | evodcinv's progress bar needs a console, which a desktop start may not have | Sends its output elsewhere |
+| The F-K filter made picks less certain at more than half of the positions checked on the field line | Leaves it off by default. Compare the pick uncertainty with and without it |
 | Imaging and inversion block the window | Runs them in separate processes, started the same way on every system |
 
 ## 7. Limits and open questions
@@ -209,7 +241,7 @@ None of these is decided.
 
 | Idea | Note |
 | --- | --- |
-| Link neighbouring profiles in the inversion | A version is parked on the branch `smooth-inversion`. It was made before 0.2.0 and must be brought up to date first. It follows Socco et al. (2009), who say it does not suit abrupt sideways change |
+| Link neighbouring profiles in the inversion | A version is parked on the branch `smooth-inversion`. It was made before 0.2.0, so it lacks the choice of method and the preprocessing, and must be brought up to date first. It follows Socco et al. (2009), who say it does not suit abrupt sideways change |
 | Several zone lengths together | Hu et al. (2021). The prototype results support it |
 | Narrower CMPCC window | Ikeda et al. (2013). Partly in the code |
 | Higher modes | Xia et al. (2003), Maraschini et al. (2010) |
@@ -224,7 +256,7 @@ Mostly read from manuals and product pages, not run. "Not found" does not prove 
 
 | Software | What matters for us |
 | --- | --- |
-| ZondST2D (manual of January 2023, supplied by Ray) | Good geometry tables, reciprocal-shot checks, live modelling, and smooth or sharp-boundary inversion. Not found: CMPCC, a zone stacked over many shots, uncertainty on Vs |
+| ZondST2D (manual of January 2023, supplied by Ray) | Source of our preprocessing tools. Also has good geometry tables, reciprocal-shot checks, live modelling, and smooth or sharp-boundary inversion. Not found: CMPCC, a zone stacked over many shots, uncertainty on Vs |
 | [Geogiga Surface Plus](https://geogiga.com/products/surfaceplus/) | Offers Common Zone and CMPCC. Its Common Zone calculation is proprietary |
 | [PAC](https://github.com/JoseCunhaTeixeira/PAC) | Closest open-source tool. Moves a receiver window along the line and stacks one image per shot, with Bayesian inversion. Can check our Common Zone results. CMPCC is not in its guide |
 | [MASW2020](https://iisee.kenken.go.jp/net/MASW_FREE_PROGRAM/MASW2020_Ubuntu_open4public/MASW2020_Instruction_Manual.pdf) | Free program from Japan's Building Research Institute, with CMPCC. Can check our CMPCC results. Reads up to 24 channels |
@@ -263,7 +295,8 @@ This is a reading of the licences, not legal advice.
 - `maswapp/core` holds the calculations and never imports Qt. `maswapp/ui` holds the pages.
 - **To add an inversion engine,** write a function like `evodcinv_engine` in `inversion.py` and add it to `ENGINES`.
 - **When an engine's results change,** raise the number in `key()` in `inversion.py`. Saved profiles then show as out of date.
-- **When the project file changes,** raise `FORMAT` in `project.py` and keep the old format readable. Format 2 is in use, and format 1 still opens.
+- **To add a filter,** put its settings in `Preprocess` in `project.py`, list them in `active()` so that images made without it show as out of date, and apply it in `run()` in `preprocess.py`.
+- **When the project file changes,** raise `FORMAT` in `project.py` and keep the older formats readable. Format 3 is in use, and formats 1 and 2 still open.
 - **After any change to imaging, picking or inversion,** compare the demo accuracy with [section 5](#5-test-results).
 - **With every change,** write it in `CHANGELOG.md` under *Unreleased*. Correct this page when a decision, a test result or a limit changes.
 
@@ -339,4 +372,6 @@ This is a reading of the licences, not legal advice.
 | Near field | The area close to the source where the surface wave is not yet fully formed |
 | Aliasing | False energy from waves too short for the receiver spacing |
 | Misfit | Difference between measured and calculated curve, in units of the error; 1 means the fit matches the error |
+| F-K filter | Filter by frequency and wavenumber, which together give the velocity of a wave |
+| AGC | Automatic gain control: divides each trace by its average strength in a moving window |
 | Roll-along | Moving the receivers along the line between shots |

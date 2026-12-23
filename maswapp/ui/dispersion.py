@@ -7,7 +7,7 @@ from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QRadioButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from ..core import imaging, inversion, line as lines, methods, section
+from ..core import imaging, inversion, line as lines, methods, preprocess, section
 from ..core.geometry import receivers_used
 from ..core.smooth import smooth_image
 from ..core.project import ImageSettings, TITLES
@@ -349,7 +349,7 @@ class DispersionPage(QWidget):
         s = p.shots[i]
         used, pairs = receivers_used(s, x, p.method, made)
         far = np.abs(s.rx - s.sx)[used].max()
-        gather.draw(self.traces, s, made, min(s.times[-1], 1.3 * far / made.vmin + 0.05), used=used)
+        gather.draw(self.traces, s, preprocess.run(s, p.prep, made), made, min(s.times[-1], 1.3 * far / made.vmin + 0.05), used=used)
         half = (made.zone_length if p.method == "zone" else made.bin_width) / 2
         band = pg.LinearRegionItem((x - half, x + half), movable=False, brush=(37, 125, 224, 26), pen=pg.mkPen(None))
         band.setZValue(-5)

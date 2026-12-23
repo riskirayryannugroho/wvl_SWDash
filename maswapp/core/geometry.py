@@ -41,7 +41,7 @@ def _misfit(rx, sx, t):
 
 def _arrivals(s, live):
     """What the arrivals say against the positions, or "". Kept until the record changes."""
-    known = (s.sx, s.rx.tobytes(), live.tobytes(), s.flip.tobytes())
+    known = (s.sx, s.dt, s.rx.tobytes(), live.tobytes(), s.flip.tobytes())
     if getattr(s, "_checked", (None,))[0] != known:
         s._checked = known, _compare_arrivals(s, live)
     return s._checked[1]
@@ -96,24 +96,81 @@ def check(project):
 
 def stack_repeats(project):
     """Add up records with the same source, spread and sampling. Originals stay, switched off."""
-    from .project import Shot
     groups = defaultdict(list)
     for s in project.active():
-        groups[(round(s.sx, 3), tuple(np.round(s.rx, 3)), s.data.shape, s.dt, s.t0)].append(s)
+        groups[(round(s.sx, 3), tuple(np.round(s.rx, 3)), s.data.shape, s.dt, round(s.t0 + s.shift, 6))].append(s)
     made = 0
     for same in groups.values():
         if len(same) < 2:
             continue
         ok = np.array([~s.dead for s in same])
         total = np.einsum("sc,sct->ct", ok.astype(float), np.array([s.signal() for s in same]))
-        first = same[0]
-        new = Shot(f"{first.name} (stack of {len(same)})", total, first.dt, first.t0, first.rx,
-                   first.rz, first.sx, first.sz, dead=~ok.any(axis=0))
-        for s in same:
-            s.use = False
-        project.shots.insert(project.shots.index(first), new)
+        _replace(project, same, f"stack of {len(same)}", total, ~ok.any(axis=0))
         made += 1
     return made
+
+
+def comparable(a, b):
+    """Whether two records can be laid over each other: same spread and sampling."""
+    return a is not b and a.data.shape == b.data.shape and a.dt == b.dt and a.located and b.located \
+        and np.allclose(a.rx, b.rx, atol=1e-3)
+
+
+def moved(shot, reference, shift=0.0):
+    """Traces of a record on the time axis of a comparable one, moved later by `shift` seconds."""
+    n = int(round((shot.t0 + shot.shift - reference.t0 - reference.shift + shift) / shot.dt))
+    d, out = shot.signal(), np.zeros(shot.data.shape)
+    nt = d.shape[1]
+    if abs(n) < nt:
+        out[:, max(n, 0):nt + min(n, 0)] = d[:, max(-n, 0):nt - max(n, 0)]
+    return out
+
+
+def similarity(a, b, shift=0.0):
+    """Correlation coefficient of two comparable records over the channels live in both."""
+    ok = ~a.dead & ~b.dead
+    x, y = a.signal()[ok], moved(b, a, shift)[ok]
+    return float((x * y).sum() / max(np.sqrt((x ** 2).sum() * (y ** 2).sum()), 1e-30))
+
+
+def add(project, a, b, shift=0.0, sign=1):
+    """Stack (sign 1) or subtract (sign -1) two comparable records. Originals stay, switched off."""
+    dead = a.dead | b.dead if sign < 0 else a.dead & b.dead
+    total = a.signal() * ~a.dead[:, None] + sign * moved(b, a, shift) * ~b.dead[:, None]
+    return _replace(project, [a, b], f"{'+' if sign > 0 else '-'} {b.name}", total, dead)
+
+
+def combine_spreads(project):
+    """Join records with one source position but different receivers. Where receivers repeat, the first live
+    one counts. Originals stay, switched off."""
+    groups = defaultdict(list)
+    for s in project.active():
+        groups[(round(s.sx, 3), s.data.shape[1], s.dt, round(s.t0 + s.shift, 6))].append(s)
+    made = 0
+    for same in groups.values():
+        spreads = {tuple(np.round(s.rx, 3)) for s in same}
+        if len(spreads) < 2:
+            continue
+        rx, rz = np.concatenate([s.rx for s in same]), np.concatenate([s.rz for s in same])
+        dead, d = np.concatenate([s.dead for s in same]), np.concatenate([s.signal() for s in same])
+        order = np.lexsort((dead, np.round(rx, 3)))
+        first = order[np.unique(np.round(rx[order], 3), return_index=True)[1]]
+        _replace(project, same, f"{len(same)} spreads", d[first], dead[first], rx[first], rz[first])
+        made += 1
+    return made
+
+
+def _replace(project, old, what, data, dead, rx=None, rz=None):
+    from .project import Shot
+    s = old[0]
+    new = Shot(f"{s.name} ({what})", data, s.dt, s.t0, s.rx if rx is None else rx, s.rz if rz is None else rz, s.sx, s.sz,
+               dead=dead, shift=s.shift, filtered=s.filtered,
+               top=None if s.top is None else s.top.copy(), bottom=None if s.bottom is None else s.bottom.copy())
+    for o in old:
+        o.use = False
+    # by identity: records hold arrays, so == does not give one answer
+    project.shots.insert(next(i for i, o in enumerate(project.shots) if o is s), new)
+    return new
 
 
 def suggest(project):

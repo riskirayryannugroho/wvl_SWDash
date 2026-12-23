@@ -5,8 +5,26 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 ## Unreleased
 
 ### Added
-- This change log.
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
+
+## 0.3.0 (2026-12-23)
+
+### Added
+- This change log.
+- **Preprocessing** page after Geometry, in place of Shot gathers, with the trace tools of the ZondST2D manual:
+  - Frequency filter (low pass, high pass, band pass, band reject) with the spectrum before and after; its corners can be dragged.
+  - Average removal in a window, wavelet noise removal, F-K filter by velocity, and AGC.
+  - Mute drawn by hand for one record, beside the mute by velocity.
+  - Two records laid over each other, with their correlation and a time shift, to stack or subtract them.
+  - Joining of records with one source position and different receivers.
+  - Trigger correction and sample interval, for one record or all.
+  - Sorting and removing of records.
+- `settings.json` in the export lists the preprocessing.
+
+### Changed
+- The band-pass on the record page used to change the display only. The frequency filter now acts on the data, and **Show: Original** gives the untouched record.
+- New project file format. Older projects still open and stay up to date.
+- PyWavelets is a new library; uv installs it at the next start.
 
 ## 0.2.0 (2026-12-23)
 

@@ -57,7 +57,13 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 ## Steps
 
 1. **Geometry.** Import SEG-2, SEG-Y or SU files. Positions come from the headers, or are typed, pasted or filled evenly, including roll-along. The page shows the line map, the coverage and any position that disagrees with the arrivals.
-2. **Shot gathers.** Click traces to mark them dead or reverse them, find bad traces, stack repeats, and mute outside the surface-wave cone.
+2. **Preprocessing.** Clean the records, and see each one and its spectrum before and after. The original data stay in the project, so everything can be undone.
+   - **Traces:** mark dead or reversed traces, find bad ones, compare, stack or subtract two records, join spreads, sort, and correct the trigger time or sample interval.
+   - **Filters:** average removal, frequency filter, wavelet noise removal, F-K filter and gain (AGC), used on every record in this order.
+   - **Mute:** by velocity for every record, or drawn by hand for one record.
+
+   ![Filters on the preprocessing page](docs/app-preprocessing.png)
+
 3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. With CMPCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
    ![Picking on the dispersion page](docs/app-dispersion.png)
 
@@ -77,6 +83,20 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
 | Depth limit | Half the longest wavelength used |
 | Vs30 | Given only where the depth limit reaches 30 m |
+
+## When to use the filters
+
+Both methods treat every frequency on its own and use only its phase. This decides which filters matter:
+
+| Filter | Effect on the dispersion curve |
+| --- | --- |
+| Average removal, frequency filter | Almost none inside the pass band. They mainly clear the view. Frequencies that are cut out are lost for picking. |
+| Wavelet noise removal | Can steady the picks when the noise is random |
+| F-K filter | Removes fast body waves and waves that come back. It can also make noise look like a wave inside the velocity range, so compare the pick uncertainty with and without it. |
+| AGC | Lifts noise as well as signal and seldom helps |
+| Mute | Removes other waves where they are separate in time. Too narrow a mute harms the low frequencies. |
+
+The tools follow the trace editor of ZondST2D. First-arrival picking, amplitude collection and reflection tools are left out, because they serve refraction and reflection work. Gain per trace is left out because it cannot change a result that uses only the phase.
 
 ## Limits of this version
 

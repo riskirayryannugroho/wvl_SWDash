@@ -133,7 +133,8 @@ class Form(QWidget):
     changed = Signal()
 
     def __init__(self, get, rows):
-        """rows: (attribute, label, unit, low, high, step, decimals, tip); decimals None = tick box."""
+        """rows: (attribute, label, unit, low, high, step, decimals, tip); decimals None = tick box,
+        a list of (value, text) = a choice."""
         super().__init__()
         self.get, self.w = get, {}
         lay = QFormLayout(self)
@@ -144,6 +145,12 @@ class Form(QWidget):
                 w = QCheckBox(label)
                 w.toggled.connect(lambda v, n=name: self._set(n, v))
                 lay.addRow(w)
+            elif isinstance(dec, list):
+                w = QComboBox()
+                for value, text in dec:
+                    w.addItem(text, value)
+                w.currentIndexChanged.connect(lambda _, n=name, w=w: self._set(n, w.currentData()))
+                lay.addRow(label, w)
             else:
                 w = number(0, low, high, step, unit, dec)
                 w.valueChanged.connect(lambda v, n=name: self._set(n, v))
@@ -161,7 +168,12 @@ class Form(QWidget):
         for name, w in self.w.items():
             with QSignalBlocker(w):
                 v = getattr(self.get(), name)
-                w.setChecked(v) if isinstance(w, QCheckBox) else w.setValue(v)
+                if isinstance(w, QComboBox):
+                    w.setCurrentIndex(w.findData(v))
+                elif isinstance(w, QCheckBox):
+                    w.setChecked(v)
+                else:
+                    w.setValue(v)
 
 
 class MapChoice(QWidget):

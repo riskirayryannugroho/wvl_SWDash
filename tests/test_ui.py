@@ -104,17 +104,82 @@ def test_smoothing_controls(win):
 
 
 def test_click_kills_trace(win):
-    win.tabs.setCurrentWidget(win.records_page)
+    win.tabs.setCurrentWidget(win.preprocess_page)
     win.state.select_shot(4)
     pump(0.2)
     s = win.state.project.shots[4]
-    QTest.mouseClick(win.records_page.plot.viewport(), Qt.LeftButton, Qt.NoModifier, spot(win.records_page.plot, 60, 0.4))
+    QTest.mouseClick(win.preprocess_page.plot.viewport(), Qt.LeftButton, Qt.NoModifier, spot(win.preprocess_page.plot, 60, 0.4))
     pump()
     assert np.flatnonzero(s.dead).tolist() == [60]
     assert win.state.project.images_stale and win.dispersion_page.stale.isVisibleTo(win.dispersion_page)
     s.dead[60] = False
     win.state.geometry.emit()
     assert not win.state.project.images_stale
+
+
+def test_preprocessing(win):
+    """Every filter control reaches the project, the hand mute can be dragged, and all of it can be undone."""
+    page, p = win.preprocess_page, win.state.project
+    win.tabs.setCurrentWidget(page)
+    win.state.select_shot(4)
+    key = p.current_images_key()
+    _, kind, wavelet, fk, gain = page.forms
+    kind.w["kind"].setCurrentText("Band pass")
+    assert p.prep.kind == "band" and p.images_stale and page.corners["f_low"].isVisible()
+    page.corners["f_high"].setValue(40.0)
+    page.corners["f_high"].sigPositionChangeFinished.emit(page.corners["f_high"])
+    pump()
+    assert p.prep.f_high == 40 and kind.w["f_high"].value() == 40 and page.warn.isVisibleTo(page)
+    for form, name in ((wavelet, "wavelet"), (fk, "fk"), (gain, "agc")):
+        form.w[name].setChecked(True)
+    assert not np.allclose(*page.traces)
+    page.filtered.setChecked(False)
+    assert np.array_equal(*page.traces)
+    page.filtered.setChecked(True)
+    page._off()
+    assert p.current_images_key() == key and not page.warn.isVisibleTo(page)
+
+    page.hand.setChecked(True)
+    pump(0.3)
+    s = p.shots[4]
+    x, t = s.bottom[2]
+    drag(page.plot, (x, t), (x, t + 0.1))
+    assert abs(s.bottom[2][1] - t - 0.1) < 0.02 and s.top[2][1] < t
+    page.hand.setChecked(False)
+    assert s.top is None and p.current_images_key() == key
+    page.mode.button(2).click()
+    QTest.mouseClick(page.plot.viewport(), Qt.LeftButton, Qt.NoModifier, spot(page.plot, 30, 0.4))
+    assert page.channel == 30 and page.of.currentIndex() == 1
+    page.of.setCurrentIndex(2)
+    page.of.setCurrentIndex(0)
+    page.mode.button(0).click()
+
+
+def test_join_and_sort(win):
+    page, p = win.preprocess_page, win.state.project
+    win.tabs.setCurrentWidget(page)
+    was = list(p.shots)
+    win.state.select_shot(1)
+    page.other.setCurrentIndex(1)
+    assert "Correlation" in page.alike.text() and not page.plus.isEnabled()     # other source
+    x, was[0].sx = was[0].sx, was[1].sx
+    page.other.setCurrentIndex(0)
+    page.other.setCurrentIndex(1)
+    page.plus.click()
+    assert len(p.shots) == len(was) + 1 and page._shot().name.startswith("demo 02 (+ ") and sum(not s.use for s in p.shots) == 2
+    was[0].sx = x
+    page._sort(lambda s: -s.sx)
+    assert p.shots[-1] is was[0] and page._shot().name.startswith("demo 02 (+ ")
+    p.shots[:] = was
+    for s in was:
+        s.use = True
+    win.state.select_shot(0)
+    page.shift.setValue(5)
+    page._time(False)
+    assert p.shots[0].shift == 0.005 and p.shots[1].shift == 0 and p.shots[0].dt == 0.001
+    page.shift.setValue(0)
+    page._time(True)
+    assert not p.images_stale
 
 
 def test_table_edit_and_paste(win):

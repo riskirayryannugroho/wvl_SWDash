@@ -129,11 +129,14 @@ def export(project, folder):
     from .. import __version__
     with open(os.path.join(folder, "settings.json"), "w", encoding="utf-8") as h:
         json.dump(dict(app_version=__version__, method=TITLES[project.method], images_made_with=project.made_with,
-                       images_out_of_date=project.images_stale, inversion=asdict(project.invert),
+                       images_out_of_date=project.images_stale, preprocessing=project.prep.active(), inversion=asdict(project.invert),
                        picked_on_smoothed_image=project.smooth_image,
                        shots=[dict(name=s.name, source_m=None if np.isnan(s.sx) else s.sx, used=s.use,
                                    receivers_m=[None if np.isnan(v) else v for v in s.rx.tolist()],
                                    dead_channels=(np.flatnonzero(s.dead) + 1).tolist(),
-                                   reversed_channels=(np.flatnonzero(s.flip) + 1).tolist())
+                                   reversed_channels=(np.flatnonzero(s.flip) + 1).tolist(),
+                                   trigger_correction_s=s.shift, filtered=s.filtered,
+                                   mute_top=None if s.top is None else s.top.tolist(),
+                                   mute_bottom=None if s.bottom is None else s.bottom.tolist())
                               for s in project.shots]), h, indent=1)
     return names + ["settings.json"]
