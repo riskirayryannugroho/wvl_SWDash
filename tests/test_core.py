@@ -3,7 +3,7 @@ import copy
 import numpy as np
 import pytest
 
-from maswapp.core import geometry, imaging, importers, line, methods as m, section, synth, tasks
+from maswapp.core import geometry, imaging, importers, line, methods as m, preprocess, section, synth, tasks
 from maswapp.core.demo import demo_project
 from maswapp.core.project import METHODS, Project, Shot
 
@@ -312,3 +312,115 @@ def test_even_sampling():
     inv = np.linalg.inv(cov)
     got = spread(lambda x: x @ inv @ x, np.zeros((1, 2)) + 0.5, np.full(2, -9.0), np.full(2, 9.0), 1.0, 0)
     assert np.allclose(np.cov(got.T), cov / 4, atol=0.05)      # uniform in an ellipse: cov / (n + 2)
+
+
+FILTERS = [dict(kind="band", f_low=8.0, f_high=70.0), dict(average=True), dict(wavelet=True), dict(fk=True, fk_slow=90.0),
+           dict(agc=True)]
+
+
+@pytest.mark.parametrize("on", FILTERS, ids=lambda d: next(iter(d)))
+def test_filters_keep_curve(on):
+    """No filter may move the curve: all of them have to leave the phase of the surface wave alone."""
+    p = flat(noise=2.0)
+    for k, v in on.items():
+        setattr(p.prep, k, v)
+    f, c = curves(p)
+    ok = f > 14                                 # below, the zone holds little over one wavelength
+    for method in METHODS:
+        assert np.allclose(c[method].pick[ok], synth.curve(synth.LEFT, f)[ok], rtol=0.04)
+
+
+def test_frequency_filter():
+    t = np.arange(2000) * 0.001
+    tone = {f: np.sin(2 * np.pi * f * t)[None] for f in (10, 30, 50)}
+    prep = Project().prep
+    prep.f_low, prep.f_high, prep.slope = 20.0, 40.0, 0.2
+    for kind, kept in (("low", (10, 30)), ("high", (30, 50)), ("band", (30,)), ("reject", (10, 50)), ("off", (10, 30, 50))):
+        prep.kind = kind
+        for f, d in tone.items():
+            out = preprocess.frequency_filter(d, 0.001, prep)[0, 500:1500]
+            assert np.allclose(out, d[0, 500:1500] if f in kept else 0, atol=0.03), (kind, f)
+
+
+def test_wavelet_lowers_noise():
+    rng = np.random.default_rng(0)
+    d, *_ = synth.make(noise=0, shots=[-5.0])
+    d = d[0] / np.abs(d[0]).max(axis=1, keepdims=True)
+    noisy = d + 0.1 * rng.standard_normal(d.shape)
+    assert np.std(preprocess.denoise(noisy, "sym", 4, 4, 0.5) - d) < 0.5 * np.std(noisy - d)
+    assert np.allclose(preprocess.denoise(noisy, "db", 3, 5, 0), noisy)
+
+
+def test_fk_removes_fast_and_returning_waves():
+    p = flat(noise=0, shots=[-5.0])
+    s = p.shots[0]
+    pulse = lambda at: np.exp(-((s.times[None] - at[:, None]) / 0.008) ** 2) * np.cos(2 * np.pi * 30 * (s.times[None] - at[:, None]))
+    clean, x = s.data.astype(float).copy(), s.rx
+    top = np.abs(clean).max()
+    far = slice(10, 86)                                             # ends of a spread always keep some of it
+    for wave in (pulse(0.1 + x / 2500), pulse(0.9 - x / 200)):      # a fast one, and one that comes back
+        s.data = (clean + top * wave).astype(np.float32)
+        out = preprocess.fk_filter(s.signal(), s, 90, 800)
+        rest = preprocess.fk_filter(clean, s, 90, 800)
+        assert np.std((out - rest)[far]) < 0.35 * np.std(top * wave[far])
+    s.rx = s.rx ** 1.2
+    p.prep.fk = True
+    assert "uneven" in preprocess.fk_problem(s) and preprocess.notes(p)
+
+
+def test_agc_and_average():
+    d = np.random.default_rng(0).standard_normal((2, 4000)) * np.linspace(1, 50, 4000)
+    a = preprocess.agc(d, 201)
+    assert np.isclose(np.std(a[:, 200:600]), np.std(a[:, -600:-200]), rtol=0.15)
+    assert not preprocess.agc(np.zeros((1, 100)), 11).any()
+
+
+def test_hand_mute_time_shift_and_file(tmp_path):
+    p = flat(shots=[-5.0, 50.5])
+    p.image.mute = True
+    a, b = p.shots
+    by_speed = preprocess.mute(a, p.image)
+    preprocess.draw_by_hand(a, p.image)
+    inside = (a.times > 0.03) & (a.times < 0.96)        # at the ends of the record nothing fades
+    assert np.allclose(preprocess.mute(a, p.image)[:, inside], by_speed[:, inside], atol=0.02)
+    a.top[:, 1] = 0.3
+    assert not preprocess.run(a, p.prep, p.image)[:, a.times < 0.29].any()
+    b.shift, b.filtered, p.prep.kind = 0.02, False, "band"
+    assert np.isclose(b.times[0], 0.02)
+    assert np.array_equal(preprocess.run(b, Project().prep, p.image), preprocess.run(b, p.prep, p.image))
+    key, f = p.current_images_key(), str(tmp_path / "a.swd")
+    p.save(f)
+    q = Project.load(f)
+    assert q.current_images_key() == key and q.prep == p.prep and np.array_equal(q.shots[0].top, a.top)
+    q.prep.f_low += 1
+    assert q.current_images_key() != key
+    key = q.current_images_key()
+    q.prep.agc_window += 1                  # belongs to a filter that is off
+    assert q.current_images_key() == key
+
+
+def test_stack_and_subtract_with_shift():
+    p = flat(noise=0, shots=[-5.0, -5.0, 20.5])
+    a, b, c = p.shots
+    b.data = -np.roll(a.data, 7, axis=1)
+    b.t0 = 0.003                            # 3 of the 7 samples are known from the header
+    assert geometry.comparable(a, b)
+    # b lies 7 + 3 samples late and has the opposite polarity
+    assert np.isclose(geometry.similarity(a, b, -0.010), -1, atol=0.01)
+    new = geometry.add(p, a, b, -0.010, -1)
+    assert p.shots[0] is new and not a.use and not b.use
+    assert np.allclose(new.data[:, 50:900], 2 * a.signal()[:, 50:900], atol=1e-3 * np.abs(a.data).max())
+
+
+def test_combine_spreads():
+    p = flat(noise=0, shots=[-5.0, -5.0])
+    p.shots[1].data = p.shots[0].data
+    whole = p.shots[0].signal()
+    for s, part in zip(p.shots, (slice(0, 50), slice(48, 96))):
+        for k in ("data", "rx", "rz", "dead", "flip"):
+            setattr(s, k, getattr(s, k)[part])
+    p.shots[0].dead[49] = True              # the second spread has this station alive
+    assert geometry.combine_spreads(p) == 1
+    new, = p.active()
+    assert np.array_equal(new.rx, np.arange(96.0)) and not new.dead.any()
+    assert np.allclose(new.data, whole, atol=1e-3 * np.abs(whole).max())

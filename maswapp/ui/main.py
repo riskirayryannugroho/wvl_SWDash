@@ -14,7 +14,7 @@ from ..core.project import Project, TITLES
 from .common import State, Task, button
 from .dispersion import DispersionPage
 from .geometry import GeometryPage
-from .records import RecordsPage
+from .preprocess import PreprocessPage
 from .section import SectionPage
 
 FILTER = "SWDash project (*.swd)"
@@ -26,10 +26,10 @@ class MainWindow(QMainWindow):
         self.state, self.task = State(), None
         self.tabs = QTabWidget()
         self.geometry_page = GeometryPage(self.state, self.import_records, self.demo)
-        self.records_page = RecordsPage(self.state)
+        self.preprocess_page = PreprocessPage(self.state)
         self.dispersion_page = DispersionPage(self.state, self.make_images)
         self.section_page = SectionPage(self.state, self.invert, self.export)
-        for i, (w, t) in enumerate(((self.geometry_page, "Geometry"), (self.records_page, "Shot gathers"),
+        for i, (w, t) in enumerate(((self.geometry_page, "Geometry"), (self.preprocess_page, "Preprocessing"),
                                     (self.dispersion_page, "Dispersion"), (self.section_page, "Vs section")), 1):
             self.tabs.addTab(w, f"{i}  {t}")
         self.setCentralWidget(self.tabs)

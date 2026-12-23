@@ -50,7 +50,7 @@ def _run(pool, fn, jobs, progress, cancelled):
 def make_images(project, progress=lambda a, b: None, cancelled=lambda: False):
     """The method in use, along the line. Returns Results for apply_images(), or None if cancelled."""
     key, p = project.current_images_key(), project.image
-    bad = p.problems()
+    bad = p.problems() + project.prep.problems()
     if bad:
         raise ValueError(" ".join(bad))
     if not project.active():

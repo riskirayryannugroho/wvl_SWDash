@@ -3,6 +3,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from . import preprocess
+
 
 @dataclass
 class Line:
@@ -26,23 +28,12 @@ def build(project):
         at = np.searchsorted(rx, np.round(s.rx, 3))
         if len(np.unique(at)) < len(at):
             raise ValueError(f"{s.name}: two receivers share one position")
-        d = s.signal()
+        d = preprocess.run(s, project.prep, p)
         ok = ~s.dead & (np.abs(d).max(axis=1) > 0)
-        if p.mute:
-            d = d * mute_window(s, p)
         wave = np.exp(-2j * np.pi * s.times[:, None] * freqs[None])
         spec[k, at] = d @ wave * s.dt
         live[k, at] = ok
     return Line(freqs, rx, np.array([s.sx for s in shots]), spec, live)
-
-
-def mute_window(shot, p):
-    """1 inside the surface-wave cone between two velocities, 0 outside, with tapered edges."""
-    off = np.abs(shot.rx - shot.sx)[:, None]
-    t = shot.times[None]
-    edge = max(p.mute_pad / 2, shot.dt)
-    t0, t1 = off / p.mute_fast - p.mute_pad, off / p.mute_slow + p.mute_pad
-    return np.clip((t - t0) / edge, 0, 1) * np.clip((t1 - t) / edge, 0, 1)
 
 
 def suspect_traces(data, limit=2.0, reach=3):

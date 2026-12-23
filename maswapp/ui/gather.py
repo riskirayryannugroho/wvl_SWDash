@@ -1,9 +1,8 @@
-"""Drawing of a shot gather, used by the shot gather and dispersion pages."""
+"""Drawing of a shot gather, used by the preprocessing and dispersion pages."""
 import numpy as np
 import pyqtgraph as pg
-from scipy.signal import butter, sosfiltfilt
 
-from ..core.line import mute_window
+from ..core.preprocess import cone
 from . import style
 
 
@@ -21,26 +20,25 @@ def wiggles(plot, x, t, d, width, colour):
     plot.addItem(pg.PlotCurveItem(xs.ravel(), np.tile(t, len(xs)), connect=join.ravel(), pen=pg.mkPen(colour, width=1)))
 
 
-def scaled(d):
+def scaled(d, whole=False):
+    """Peak of 1 for every trace, or for the whole record."""
     top = np.abs(d).max(axis=1, keepdims=True)
+    if whole:
+        top = np.full_like(top, top.max(initial=0))
     return np.divide(d, top, out=np.zeros_like(d), where=top > 0)
 
 
-def draw(plot, s, p, tmax, gain=1.5, band=None, density=False, used=None):
-    """One record. p: ImageSettings, for the mute. used: channels to stress, the others are drawn faint."""
+def draw(plot, s, d, p, tmax, gain=1.5, density=False, used=None, whole=False, over=None):
+    """One record. d: its traces to show. p: ImageSettings, for the mute lines, or None to leave them out.
+    used: channels to stress, the others are drawn faint. over: traces of a second record, drawn on top in blue."""
     plot.clear()
     x, placed = positions(s)
     plot.setLabel("bottom", "Position along the line (m)" if placed else "Channel (no positions yet)")
-    d = s.signal()
-    if band and band[0] < band[1] < 0.49 / s.dt and d.shape[1] > 30:
-        d = sosfiltfilt(butter(3, band, "band", fs=1 / s.dt, output="sos"), d, axis=1)
-    if p.mute and s.located:
-        d = d * mute_window(s, p)
     keep = s.times <= tmax
     d, t = d[:, keep], s.times[keep]
     if len(t) < 2:
         return
-    d = scaled(d)
+    d = scaled(d * ~s.dead[:, None] if whole else d, whole)
     gap = float(np.median(np.diff(np.sort(x)))) if len(x) > 1 else 1.0
     if density:
         grid = np.arange(x.min(), x.max() + gap / 2, gap)
@@ -56,14 +54,18 @@ def draw(plot, s, p, tmax, gain=1.5, band=None, density=False, used=None):
                         (~s.dead & stress & s.flip, style.ORANGE)):
             if mask.any():
                 wiggles(plot, x[mask], t, d[mask], gap, c)
+    if over is not None:
+        wiggles(plot, x, t, np.clip(scaled(over[:, keep], whole) * gain * 0.5, -1, 1), gap, style.BLUE)
     lo, hi = x.min(), x.max()
     if placed and np.isfinite(s.sx):
         lo, hi = min(lo, s.sx), max(hi, s.sx)
         plot.addItem(pg.ScatterPlotItem([s.sx], [0], size=14, symbol="star", pen=None, brush=style.ORANGE))
-        if p.mute:
+        if p is not None and s.top is not None:
+            for line in (s.top, s.bottom):
+                plot.addItem(pg.PlotCurveItem(*line.T, pen=pg.mkPen(style.AQUA, width=2)))
+        elif p is not None and p.mute:
             g = np.linspace(lo, hi, 300)
-            off = np.abs(g - s.sx)
-            for y in (off / p.mute_fast - p.mute_pad, off / p.mute_slow + p.mute_pad):
+            for y in cone(s, p, g):
                 plot.addItem(pg.PlotCurveItem(g, y, pen=pg.mkPen(style.AQUA, width=2)))
     plot.setYRange(t[0], t[-1], padding=0.01)
     plot.setXRange(lo - gap, hi + gap, padding=0.01)

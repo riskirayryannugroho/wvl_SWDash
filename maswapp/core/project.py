@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 import numpy as np
 
-FORMAT = 2      # 1 held the results of both methods together
+FORMAT = 3      # 1 held the results of both methods together; 3 added preprocessing
 
 
 @dataclass
@@ -25,6 +25,10 @@ class Shot:
     dead: np.ndarray = None     # (channels,) bool, left out of processing
     flip: np.ndarray = None     # (channels,) bool, polarity reversed
     use: bool = True
+    shift: float = 0.0          # trigger correction, s, added to every time
+    filtered: bool = True       # False: the filters of the line leave this record alone
+    top: np.ndarray = None      # hand-drawn mute, (points, 2) position and time; None = by velocity
+    bottom: np.ndarray = None
 
     def __post_init__(self):
         n = len(self.data)
@@ -43,12 +47,51 @@ class Shot:
 
     @property
     def times(self):
-        return self.t0 + np.arange(self.data.shape[1]) * self.dt
+        return self.t0 + self.shift + np.arange(self.data.shape[1]) * self.dt
 
     def signal(self):
         """Traces with the mean removed and polarity corrected."""
         d = self.data.astype(float)
         return (d - d.mean(axis=1, keepdims=True)) * np.where(self.flip, -1.0, 1.0)[:, None]
+
+
+@dataclass
+class Preprocess:
+    """Filters applied to every record of the line, in the order given in preprocess.py."""
+    average: bool = False
+    average_window: float = 0.2     # s
+    kind: str = "off"               # frequency filter: off, low, high, band or reject
+    f_low: float = 5.0
+    f_high: float = 80.0
+    slope: float = 0.5              # octaves
+    wavelet: bool = False
+    family: str = "sym"
+    order: int = 4
+    level: int = 4
+    strength: float = 0.5
+    fk: bool = False
+    fk_slow: float = 80.0
+    fk_fast: float = 1000.0
+    agc: bool = False
+    agc_window: float = 0.2         # s
+
+    def active(self):
+        """The settings that change the traces."""
+        out = {}
+        for on, names in ((self.average, ("average_window",)), (self.kind != "off", ("kind", "f_low", "f_high", "slope")),
+                          (self.wavelet, ("family", "order", "level", "strength")), (self.fk, ("fk_slow", "fk_fast")),
+                          (self.agc, ("agc_window",))):
+            if on:
+                out.update({n: getattr(self, n) for n in names})
+        return out
+
+    def problems(self):
+        out = []
+        if self.kind in ("band", "reject") and not 0 < self.f_low < self.f_high:
+            out.append("The lower filter frequency must be above 0 and below the upper one.")
+        if self.fk and not 0 < self.fk_slow < self.fk_fast:
+            out.append("The slowest F-K velocity must be above 0 and below the fastest.")
+        return out
 
 
 @dataclass
@@ -175,6 +218,7 @@ class Project:
     shots: list = field(default_factory=list)
     image: ImageSettings = field(default_factory=ImageSettings)
     invert: InvertSettings = field(default_factory=InvertSettings)
+    prep: Preprocess = field(default_factory=Preprocess)
     method: str = "zone"
     results: dict = field(default_factory=lambda: {m: Results() for m in METHODS})
     smooth_image: bool = False  # show, snap to and track on a smoothed image
@@ -212,11 +256,18 @@ class Project:
         other = OWN["cmpcc" if self.method == "zone" else "zone"]
         used = {k: v for k, v in asdict(self.image).items() if k not in other}
         h = hashlib.sha256(json.dumps([self.method, used], sort_keys=True).encode())
+        filters = self.prep.active()
+        if filters:
+            h.update(json.dumps(filters, sort_keys=True).encode())
         for s in self.active():
             h.update(s.name.encode())
-            h.update(np.array([s.sx, s.dt, s.t0]).tobytes())
+            h.update(np.array([s.sx, s.dt, s.t0 + s.shift]).tobytes())
             for a in (s.rx, s.dead, s.flip):
                 h.update(a.tobytes())
+            if s.top is not None:
+                h.update(s.top.tobytes() + s.bottom.tobytes())
+            if filters and not s.filtered:
+                h.update(b"unfiltered")
         return h.hexdigest()
 
     @property
@@ -226,13 +277,15 @@ class Project:
     # ---- file ----
     def save(self, path):
         """Write everything to one file; an existing file is replaced only once that worked."""
-        arrays, meta = {}, dict(format=FORMAT, image=asdict(self.image), invert=asdict(self.invert), method=self.method,
+        arrays, meta = {}, dict(format=FORMAT, image=asdict(self.image), invert=asdict(self.invert), prep=asdict(self.prep), method=self.method,
                                 smooth_image=self.smooth_image, shots=[], results={})
         for i, s in enumerate(self.shots):
-            meta["shots"].append(dict(name=s.name, dt=s.dt, t0=s.t0, use=s.use,
+            meta["shots"].append(dict(name=s.name, dt=s.dt, t0=s.t0, use=s.use, shift=s.shift, filtered=s.filtered,
                                       sx=None if np.isnan(s.sx) else s.sx, sz=s.sz))
             for k in ("data", "rx", "rz", "dead", "flip"):
                 arrays[f"s{i}.{k}"] = getattr(s, k)
+            if s.top is not None:
+                arrays.update({f"s{i}.top": s.top, f"s{i}.bottom": s.bottom})
         for m, r in self.results.items():
             if not r.positions:
                 continue
@@ -275,12 +328,14 @@ class Project:
         if meta.get("format", 0) > FORMAT:
             raise ValueError("This project was saved by a newer version of the app")
         p = cls(image=ImageSettings(**meta["image"]), invert=InvertSettings(**meta["invert"]), path=str(path),
+                prep=Preprocess(**meta.get("prep", {})),
                 method=meta.get("method", "zone"), smooth_image=meta.get("smooth_image", False))
         for i, m in enumerate(meta["shots"]):
             sx = np.nan if m["sx"] is None else m["sx"]
             p.shots.append(Shot(m["name"], arrays[f"s{i}.data"], m["dt"], m["t0"], arrays[f"s{i}.rx"],
                                 arrays[f"s{i}.rz"], sx, m["sz"], arrays[f"s{i}.dead"],
-                                arrays[f"s{i}.flip"], m["use"]))
+                                arrays[f"s{i}.flip"], m["use"], m.get("shift", 0.0), m.get("filtered", True),
+                                arrays.get(f"s{i}.top"), arrays.get(f"s{i}.bottom")))
         if meta["format"] == 1:
             meta["results"], arrays = _split(meta, arrays)
         for m, r in meta["results"].items():

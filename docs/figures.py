@@ -16,9 +16,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
 
-from maswapp.core import geometry, inversion, section, synth, tasks  # noqa: E402
+from maswapp.core import geometry, inversion, preprocess, section, synth, tasks  # noqa: E402
 from maswapp.core.demo import demo_project  # noqa: E402
-from maswapp.core.line import mute_window  # noqa: E402
 from maswapp.core.project import TITLES, Project  # noqa: E402
 
 INK, SOFT, GRID = "#191919", "#666666", "#e7e7e7"
@@ -41,7 +40,7 @@ def gather(ax, p, pos):
     """One record behind a result: of those with the most traces that count (drawn dark), the nearest."""
     used = [(s, *geometry.receivers_used(s, pos.x, p.method, p.image)) for s in p.active()]
     s, on, pairs = min(used, key=lambda u: (-u[1].sum(), abs(u[0].sx - pos.x)))
-    d = s.signal() * (mute_window(s, p.image) if p.image.mute else 1)
+    d = preprocess.run(s, p.prep, p.image)
     d = d / np.maximum(np.abs(d).max(axis=1, keepdims=True), 1e-30)
     gap, t = p.spacing, s.times
     off = np.abs(s.rx[on] - s.sx).max()
