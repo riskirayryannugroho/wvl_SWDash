@@ -13,6 +13,9 @@ from PySide6.QtWidgets import QApplication
 
 from maswapp.ui import style
 from maswapp.ui.main import MainWindow
+from PySide6.QtCore import QSettings
+
+QSettings.setDefaultFormat(QSettings.IniFormat)     # keep the tests away from the real choices
 
 
 @pytest.fixture(scope="module")
@@ -141,3 +144,10 @@ def test_new_project_is_empty(win):
         win.tabs.setCurrentIndex(i)
         pump()
     assert win.geometry_page.empty.isVisibleTo(win.geometry_page) and not win.section_page.all.isEnabled()
+
+
+def test_colour_maps():
+    from maswapp.ui import style as s
+    for name in s.MAPS:
+        a, b = (s.colour_map(name, s.VS, f).getLookupTable(nPts=5, alpha=False) for f in (False, True))
+        assert np.abs(a[::-1].astype(int) - b.astype(int)).max() <= 2

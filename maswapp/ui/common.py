@@ -1,12 +1,14 @@
 """Shared pieces: the state every page looks at, background tasks, and settings forms."""
 import traceback
 
-from PySide6.QtCore import QObject, QSignalBlocker, Qt, QThread, Signal
-from PySide6.QtWidgets import (QApplication, QCheckBox, QDoubleSpinBox, QFormLayout, QLabel, QPushButton,
+from PySide6.QtCore import QObject, QSettings, QSignalBlocker, QSize, Qt, QThread, Signal
+from PySide6.QtGui import QIcon, QImage, QPixmap, QTransform
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QHBoxLayout, QLabel, QPushButton,
                                QScrollArea, QSpinBox, QTableWidget, QVBoxLayout, QWidget)
 
 from ..core.geometry import suggest
 from ..core.project import Project
+from . import style
 
 
 class State(QObject):
@@ -121,7 +123,7 @@ class Form(QWidget):
         """rows: (attribute, label, unit, low, high, step, decimals, tip); decimals None = tick box."""
         super().__init__()
         self.get, self.w = get, {}
-        lay = QFormLayout(self)
+        self.lay = lay = QFormLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setLabelAlignment(Qt.AlignLeft)
         for name, label, unit, low, high, step, dec, tip in rows:
@@ -142,11 +144,49 @@ class Form(QWidget):
         setattr(self.get(), name, value)
         self.changed.emit()
 
+    def show_only(self, names):
+        for name, w in self.w.items():
+            self.lay.setRowVisible(w, name in names)
+
     def load(self):
         for name, w in self.w.items():
             with QSignalBlocker(w):
                 v = getattr(self.get(), name)
                 w.setChecked(v) if isinstance(w, QCheckBox) else w.setValue(v)
+
+
+class MapChoice(QWidget):
+    """Colour map list with a reverse box. The choice is kept on this computer."""
+    changed = Signal()
+
+    def __init__(self, where, blue):
+        super().__init__()
+        self.where, self.blue = where, blue
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.box, self.flip = QComboBox(), QCheckBox("Reverse")
+        for name in style.MAPS:
+            lut = style.colour_map(name, blue).getLookupTable(nPts=60, alpha=False).astype("uint8")
+            strip = QImage(lut.repeat(3, axis=0).reshape(60, 9).tobytes(), 3, 60, 9, QImage.Format_RGB888)
+            strip = strip.transformed(QTransform().rotate(-90))
+            self.box.addItem(QIcon(QPixmap.fromImage(strip).scaled(60, 14)), name)
+        self.box.setIconSize(QSize(60, 14))
+        kept = QSettings("WVL", "SWDash")
+        self.box.setCurrentText(str(kept.value(f"{where}/map", "Blue")))
+        self.flip.setChecked(kept.value(f"{where}/flip", "no") == "yes")
+        lay.addWidget(self.box, 1)
+        lay.addWidget(self.flip)
+        self.box.currentIndexChanged.connect(self._set)
+        self.flip.toggled.connect(self._set)
+
+    def _set(self, *_):
+        kept = QSettings("WVL", "SWDash")
+        kept.setValue(f"{self.where}/map", self.box.currentText())
+        kept.setValue(f"{self.where}/flip", "yes" if self.flip.isChecked() else "no")
+        self.changed.emit()
+
+    def map(self):
+        return style.colour_map(self.box.currentText(), self.blue, self.flip.isChecked())
 
 
 def side_panel(*widgets, width=290):

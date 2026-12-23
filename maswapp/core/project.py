@@ -94,7 +94,11 @@ class ImageSettings:
 
 @dataclass
 class InvertSettings:
-    engine: str = "evodcinv"
+    engine: str = "evodcinv"    # or "smooth", which inverts the whole line at once
+    curve_smoothing: float = 0.5    # octaves of frequency; 0 = invert the picks as they are
+    smooth_layers: int = 12
+    link_side: float = 10.0     # %, Vs change allowed from one profile to the next; 0 = no link
+    link_down: float = 15.0     # %, Vs change allowed from one layer to the next
     layers: int = 4
     depth: float = 0.0          # m, 0 = half the zone length
     vs_min: float = 80.0
@@ -109,6 +113,8 @@ class InvertSettings:
         out = []
         if not 0 < self.vs_min < self.vs_max:
             out.append("The lowest Vs must be above 0 and below the highest.")
+        if self.link_down <= 0:
+            out.append("The change allowed between layers must be above 0.")
         if self.layers < 2:
             out.append("The model needs at least 2 layers.")
         return out
@@ -140,10 +146,11 @@ class Profile:
     """Accepted Vs models of one method at one position."""
     z: np.ndarray               # depths, m
     vs: np.ndarray              # (models, depths) m/s
-    fit: np.ndarray             # (models, frequencies) calculated curves; NaN outside the band
+    fit: np.ndarray             # (models, frequencies) calculated curves, best first; NaN outside the band
     misfit: float
     key: str                    # fingerprint of the inputs, to notice later changes
     zmax: float                 # half the longest wavelength used, m
+    engine: str = "evodcinv"
 
 
 @dataclass

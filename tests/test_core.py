@@ -165,10 +165,10 @@ def test_whole_chain_and_file(tmp_path):
     f = str(tmp_path / "line.swd")
     p.save(f)
     r = Project.load(f)
-    assert not r.images_stale and not section.stale(r, r.positions[0], "zone")
+    assert not r.images_stale and not section.stale(r)
     assert np.array_equal(r.positions[0].curves["cmpcc"].pick, q.curves["cmpcc"].pick)
     r.positions[0].curves["zone"].pick[20] += 9
-    assert section.stale(r, r.positions[0], "zone") and r.positions[0].curves["zone"].edited
+    assert section.stale(r) == {(0, "zone")} and r.positions[0].curves["zone"].edited
     r.shots[0].dead[3] = True
     assert r.images_stale
     names = section.export(r, str(tmp_path / "out"))
@@ -188,3 +188,44 @@ def test_mean_vs():
     assert np.isclose(section.mean_vs(q, 30.0)[0], 30 / (10 / 200 + 20 / 400))
     q.zmax = 20
     assert section.mean_vs(q, 30.0) is None
+
+
+def test_curve_smoothing():
+    """Less noise, no visible bias, uncertain picks follow the others, gaps stay gaps."""
+    from maswapp.core.smooth import smooth_curve
+    f = np.arange(12.0, 61.0)
+    true = synth.curve(synth.LEFT, f)
+    noisy = true * (1 + 0.02 * np.random.default_rng(0).standard_normal(len(f)))
+    s = smooth_curve(f, noisy, 0.02 * true, 0.5)
+    assert np.std(s / true) < 0.7 * np.std(noisy / true)
+    assert np.allclose(smooth_curve(f, true, 0.02 * true, 0.5), true, rtol=0.005)
+    odd, error = true.copy(), 0.02 * true
+    odd[20], error[20], odd[30] = 1.5 * true[20], 0.5 * true[20], np.nan
+    s = smooth_curve(f, odd, error, 0.5)
+    assert abs(s[20] / true[20] - 1) < 0.02 and np.isnan(s[30])
+    assert np.array_equal(smooth_curve(f, noisy, error, 0), noisy)
+
+
+def test_smooth_inversion_links_neighbours(tmp_path):
+    p = demo_project()
+    p.image.step, p.image.resamples = 12.0, 10
+    tasks.apply_images(p, tasks.make_images(p))
+    p.invert.engine = "smooth"
+    jump = {}
+    for side in (0.0, 3.0):
+        p.invert.link_side = side
+        tasks.apply_profiles(p, tasks.make_profiles(p))
+        v = np.array([np.median(q.profiles["cmpcc"].vs, axis=0) for q in p.positions])
+        jump[side] = np.abs(np.diff(np.log(v), axis=0)).mean()
+        assert max(q.profiles["zone"].misfit for q in p.positions) < 1
+        z = p.positions[0].profiles["zone"].z
+        assert abs(v[0][z < 3].mean() / 180 - 1) < 0.1 and abs(v[-1][z < 5].mean() / 140 - 1) < 0.1
+    assert jump[3.0] < 0.8 * jump[0.0]
+    # one changed pick makes the whole linked line of that method out of date
+    p.positions[2].curves["zone"].pick[20] += 9
+    assert section.stale(p) == {(i, "zone") for i in range(len(p.positions))}
+    x, z, vs, _ = section.between(p, "zone")
+    _, z0, raw, _ = section.grid(p, "zone")
+    k = np.abs(x - p.positions[1].x).argmin()
+    got = np.interp(z0[1:6], z, vs[:, k])
+    assert np.allclose(got, raw[1:6, 1], rtol=0.06)

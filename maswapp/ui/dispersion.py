@@ -2,13 +2,13 @@
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QGroupBox, QHBoxLayout, QHeaderView,
+from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QRadioButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import inversion, methods, section
 from ..core.project import METHODS, TITLES
 from . import style
-from .common import Form, button, notice, side_panel, soft
+from .common import Form, MapChoice, button, notice, side_panel, soft
 
 IMAGE_ROWS = [
     ("fmin", "Lowest frequency", "Hz", 0.5, 2000, 1, 1, ""),
@@ -30,6 +30,9 @@ ZONE_ROWS = [
 CMP_ROWS = [
     ("bin_width", "Midpoint bin width", "m", 0.05, 1000, 0.5, 2, "Pairs whose midpoint is inside the bin are used"),
     ("max_spacing", "Largest pair spacing", "m", 0.5, 5000, 1, 2, "Shorter spacings give finer sideways detail")]
+
+
+SMOOTHING = (("Off", 0.0), ("Light", 0.5), ("Strong", 1.0))        # octaves of frequency
 
 
 class PickBox(pg.ViewBox):
@@ -63,14 +66,15 @@ class ImagePlot:
         self.other = pg.PlotCurveItem(pen=pg.mkPen(style.AQUA, width=2), connect="finite")
         self.fwd = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2), connect="finite")
         self.rev = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2, style=Qt.DashLine), connect="finite")
+        self.smooth = pg.PlotCurveItem(pen=pg.mkPen(style.ORANGE, width=3), shadowPen=pg.mkPen("w", width=6), connect="finite")
         self.used = pg.ScatterPlotItem(size=8, pen=pg.mkPen("w", width=1), brush=style.ORANGE)
         self.unused = pg.ScatterPlotItem(size=7, pen=pg.mkPen(style.ORANGE, width=1.5), brush="w")
-        for i in (self.img, *self.limits, self.err, self.other, self.fwd, self.rev, self.unused, self.used):
+        for i in (self.img, *self.limits, self.err, self.other, self.fwd, self.rev, self.unused, self.used, self.smooth):
             self.w.addItem(i)
 
     def show(self, project, pos, show_other, show_sides, rescale):
         f, v, c = project.freqs, project.vels, pos.curves.get(self.method)
-        items = (self.img, *self.limits, self.err, self.other, self.fwd, self.rev, self.unused, self.used)
+        items = (self.img, *self.limits, self.err, self.other, self.fwd, self.rev, self.unused, self.used, self.smooth)
         for i in items:
             i.setVisible(c is not None)
         if c is None:
@@ -82,7 +86,12 @@ class ImagePlot:
         for item, lam in zip(self.limits, (2 * project.spacing, project.made_with["zone_length"])):
             y = f * lam
             item.setData(f, np.where((y >= v[0]) & (y <= v[-1]), y, np.nan), connect="finite")
-        ok, error, _ = inversion.inputs(project, pos, self.method)
+        v_in, ok, error, _ = inversion.inputs(project, pos, self.method)
+        smoothed = project.invert.curve_smoothing > 0
+        self.smooth.setVisible(smoothed)
+        self.smooth.setData(f, v_in, connect="finite")
+        # with smoothing the raw picks step back, but stay visible
+        self.used.setSize(6 if smoothed else 8)
         have = np.isfinite(c.pick)
         self.used.setData(f[ok], c.pick[ok])
         self.unused.setData(f[have & ~ok], c.pick[have & ~ok])
@@ -118,6 +127,13 @@ class DispersionPage(QWidget):
             boxes.append(b)
         self.go = button("Make images", make_images, main=True)
         self.stale = notice()
+        look = QGroupBox("Colours")
+        lay = QVBoxLayout(look)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self.map = MapChoice("dispersion", style.IMAGE)
+        self.map.changed.connect(self._colours)
+        lay.addWidget(self.map)
+        boxes.insert(0, look)
 
         self.plots = {m: ImagePlot(m, self._stroke) for m in METHODS}
         a, b = (self.plots[m].w for m in METHODS)
@@ -144,6 +160,13 @@ class DispersionPage(QWidget):
         self.show_other = QCheckBox("Show the other method")
         self.show_sides = QCheckBox("Show forward and reverse")
         self.show_sides.setToolTip("Common Zone only: solid = shots on the low side, dashed = shots on the high side")
+        self.smoothing = QComboBox()
+        self.smoothing.addItems([n for n, _ in SMOOTHING])
+        self.smoothing.setToolTip("Smooths each curve along frequency before the inversion. Picks with a small error keep\n"
+                                  "their place, uncertain ones follow their neighbours. The picks themselves are not changed.")
+        self.smoothing.currentIndexChanged.connect(self._smooth)
+        bar.addWidget(QLabel("Curve smoothing"))
+        bar.addWidget(self.smoothing)
         for w in (self.snap, self.show_other, self.show_sides):
             bar.addWidget(w)
         self.show_other.toggled.connect(lambda: self.draw())
@@ -166,8 +189,9 @@ class DispersionPage(QWidget):
         main.addWidget(self.stale)
         main.addLayout(bar)
         main.addLayout(row, 1)
-        main.addWidget(soft("Filled points go into the inversion. Hollow points are outside the wavelength limits "
-                            "(dashed lines): two receiver spacings and one zone length."))
+        main.addWidget(soft("Filled points are the picks used; with smoothing on, the orange line through them goes into the "
+                            "inversion. Hollow points are outside the wavelength limits (dashed lines): two receiver "
+                            "spacings and one zone length."))
         main.addWidget(self.table)
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
@@ -181,7 +205,16 @@ class DispersionPage(QWidget):
         state.images.connect(self._reload)
         state.picks.connect(self._picks)
         state.selected.connect(self._selected)
+        self._colours()
         self._reload()
+
+    def _colours(self):
+        for q in self.plots.values():
+            q.img.setColorMap(self.map.map())
+
+    def _smooth(self, i):
+        self.state.project.invert.curve_smoothing = SMOOTHING[i][1]
+        self.state.picks.emit(self.state.position)
 
     def _own(self):
         self.state.own_settings = True
@@ -203,6 +236,9 @@ class DispersionPage(QWidget):
         self.go.setEnabled(bool(p.shots) and not bad)
 
     def _reload(self):
+        with QSignalBlocker(self.smoothing):
+            now = self.state.project.invert.curve_smoothing
+            self.smoothing.setCurrentIndex(int(np.argmin([abs(v - now) for _, v in SMOOTHING])))
         self._settings()
         self._fill_table()
         self.draw(rescale=True)
@@ -243,7 +279,7 @@ class DispersionPage(QWidget):
             if p.positions:
                 q.show(p, p.positions[self.state.position], self.show_other.isChecked(), self.show_sides.isChecked(), rescale)
             else:
-                for i in (q.img, *q.limits, q.err, q.other, q.fwd, q.rev, q.unused, q.used):
+                for i in (q.img, *q.limits, q.err, q.other, q.fwd, q.rev, q.unused, q.used, q.smooth):
                     i.setVisible(False)
                 q.w.setTitle(TITLES[q.method], color=style.INK, size="10pt")
 

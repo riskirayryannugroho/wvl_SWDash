@@ -25,6 +25,10 @@ def _invert(args):
     return inversion.run(*args)
 
 
+def _invert_line(args):
+    return inversion.run_line(*args)
+
+
 def cores():
     return max(1, min(8, (os.cpu_count() or 2) - 1))
 
@@ -80,17 +84,17 @@ def make_profiles(project, only=None, progress=lambda a, b: None, cancelled=lamb
     bad = project.invert.problems()
     if bad:
         raise ValueError(" ".join(bad))
-    where, jobs = [], []
-    for i, pos in enumerate(project.positions):
-        for m in METHODS:
-            if m in pos.curves and (only is None or i in only):
-                j = inversion.job(project, pos, m)
-                if j:
-                    where.append((i, m))
-                    jobs.append(j)
-    if not jobs:
+    s, keys, pos = project.invert, inversion.keys(project), project.positions
+    where = [(i, m) for m in METHODS for i in inversion.usable(project, m) if only is None or i in only]
+    if not where:
         raise ValueError("No curve has the 8 usable picks an inversion needs.")
-    out = _run(_pool(len(jobs)), _invert, jobs, progress, cancelled)
+    inp = {w: inversion.inputs(project, pos[w[0]], w[1]) for w in where}
+    if s.engine == "smooth":
+        groups = [g for g in ([w for w in where if w[1] == m] for m in METHODS) if g]
+        jobs = [(project.freqs, [pos[i].x for i, _ in g], [inp[w] for w in g], s, [keys[w] for w in g]) for g in groups]
+        out = _run(_pool(len(jobs)), _invert_line, jobs, progress, cancelled)
+        return None if out is None else {w: r for g, rs in zip(groups, out) for w, r in zip(g, rs)}
+    out = _run(_pool(len(where)), _invert, [(project.freqs, inp[w], s, keys[w]) for w in where], progress, cancelled)
     return None if out is None else dict(zip(where, out))
 
 

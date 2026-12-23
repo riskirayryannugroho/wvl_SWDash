@@ -10,6 +10,19 @@ RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d
 VS = pg.ColorMap(np.linspace(0, 1, len(RAMP)), [QColor(c) for c in RAMP])
 IMAGE = pg.ColorMap(np.linspace(0, 1, 6), [QColor(c) for c in ("#ffffff", "#e6effa", "#b6d5f8", "#6aabf1", "#1b64be", "#0b2f63")])
 
+# name -> source; the two blues are ours, the others come with the plotting libraries
+MAPS = {"Blue": None, "Viridis": "viridis", "Turbo (rainbow)": "turbo", "Jet (rainbow)": "jet", "Spectral": "Spectral",
+        "Plasma": "plasma", "Inferno": "inferno", "Cividis": "cividis", "Grey": "Greys"}
+
+
+def colour_map(name, blue, flip=False):
+    """Colour map by its name in MAPS; `blue` is what "Blue" stands for on that page."""
+    source = MAPS.get(name)
+    m = blue if source is None else pg.colormap.getFromMatplotlib(source)
+    if flip:
+        m = pg.ColorMap(m.pos, m.color[::-1])
+    return m
+
 
 def apply(app):
     app.setStyle("Fusion")
