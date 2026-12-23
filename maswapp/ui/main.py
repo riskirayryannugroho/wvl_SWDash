@@ -1,14 +1,16 @@
 """Main window: the four pages, files, and background work."""
 import os
 
+from PySide6.QtCore import QSignalBlocker
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import (QFileDialog, QLabel, QMainWindow, QMessageBox, QProgressBar, QTabWidget)
+from PySide6.QtWidgets import (QComboBox, QFileDialog, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QProgressBar,
+                               QTabWidget, QWidget)
 
 from .. import __version__
 from ..core import section, tasks
 from ..core.demo import demo_project
 from ..core.importers import EXTENSIONS, read_files
-from ..core.project import Project
+from ..core.project import Project, TITLES
 from .common import State, Task, button
 from .dispersion import DispersionPage
 from .geometry import GeometryPage
@@ -31,6 +33,18 @@ class MainWindow(QMainWindow):
                                     (self.dispersion_page, "Dispersion"), (self.section_page, "Vs section")), 1):
             self.tabs.addTab(w, f"{i}  {t}")
         self.setCentralWidget(self.tabs)
+        self.method = QComboBox()
+        for key, name in TITLES.items():
+            self.method.addItem(name, key)
+        self.method.setToolTip("Each method keeps its own images, picks and Vs profiles")
+        self.method.currentIndexChanged.connect(lambda _: self.state.choose(self.method.currentData()))
+        corner = QWidget()
+        c = QHBoxLayout(corner)
+        c.setContentsMargins(0, 0, 10, 4)
+        c.addWidget(QLabel("<b>Method</b>"))
+        c.addWidget(self.method)
+        self.tabs.setCornerWidget(corner)
+        self.state.replaced.connect(self._show_method)
 
         m = self.menuBar().addMenu("&File")
         self.actions_ = []
@@ -55,11 +69,15 @@ class MainWindow(QMainWindow):
         self.statusBar().addPermanentWidget(self.bar)
         self.statusBar().addPermanentWidget(self.cancel)
         self._busy(False)
-        for s in (self.state.replaced, self.state.geometry, self.state.settings, self.state.images,
+        for s in (self.state.replaced, self.state.geometry, self.state.settings, self.state.method, self.state.images,
                   self.state.picks, self.state.profiles):
             s.connect(self._title)
         self._title()
         self.resize(1440, 900)
+
+    def _show_method(self):
+        with QSignalBlocker(self.method):
+            self.method.setCurrentIndex(self.method.findData(self.state.project.method))
 
     # ---- background work ----
     def _busy(self, on, what=""):
@@ -131,7 +149,7 @@ class MainWindow(QMainWindow):
 
     def make_images(self):
         p = self.state.project
-        if any(c.edited for q in p.positions for c in q.curves.values()):
+        if any(q.curve.edited for q in p.positions):
             if QMessageBox.question(self, "SWDash", "New images replace the picks you edited by hand. Continue?") != QMessageBox.Yes:
                 return
 
@@ -140,7 +158,7 @@ class MainWindow(QMainWindow):
             self.state.position = min(self.state.position, len(p.positions) - 1)
             self.state.images.emit()
             self.what.setText(f"Images made at {len(p.positions)} positions.")
-        self.run("Making dispersion images…", lambda a, b: tasks.make_images(p, a, b), done)
+        self.run(f"Making {TITLES[p.method]} images…", lambda a, b: tasks.make_images(p, a, b), done)
 
     def invert(self, only):
         p = self.state.project
@@ -166,7 +184,7 @@ class MainWindow(QMainWindow):
             return
         try:
             section.export(self.state.project, folder)
-            if any(q.profiles for q in self.state.project.positions):
+            if any(q.profile for q in self.state.project.positions):
                 self.section_page.save_picture(os.path.join(folder, "section.png"))
             self.what.setText(f"Results written to {folder}")
         except OSError as e:

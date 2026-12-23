@@ -7,22 +7,22 @@ from dataclasses import asdict
 import numpy as np
 
 from . import imaging, inversion
-from .project import METHODS, TITLES
+from .project import TITLES
 
 
-def grid(project, method):
-    """Section of one method: x (n,), z (nz,), median Vs, half-width of the central 68% in %,
-    both (nz, n), NaN below the depth limit or where there is no profile."""
+def grid(project):
+    """The section as calculated: x (n,), z (nz,), median Vs, half-width of the central 68% in %,
+    both (nz, n), NaN below the depth limit and where a position has no profile or is left out."""
     ps = project.positions
     x = np.array([p.x for p in ps])
-    zs = [p.profiles[k].z for p in ps for k in p.profiles]
+    zs = [p.profile.z for p in ps if p.profile]
     if not zs:
         return x, np.array([]), np.empty((0, len(x))), np.empty((0, len(x)))
     z = max(zs, key=len)
     vs, spread = np.full((len(z), len(x)), np.nan), np.full((len(z), len(x)), np.nan)
     for i, p in enumerate(ps):
-        q = p.profiles.get(method)
-        if q is None:
+        q = p.profile
+        if q is None or not p.use:
             continue
         keep = q.z <= q.zmax
         mid = np.median(q.vs, axis=0)
@@ -33,10 +33,10 @@ def grid(project, method):
     return x, z, vs, spread
 
 
-def between(project, method, across=8, down=4):
+def between(project, across=8, down=4):
     """The section interpolated linearly between the profiles, for display only.
     Returns x, z (cell centres), Vs and spread like grid(). Gaps left by missing profiles stay blank."""
-    got = [(p.x, p.profiles[method]) for p in project.positions if method in p.profiles]
+    got = [(p.x, p.profile) for p in project.positions if p.profile and p.use]
     if not got:
         return np.array([]), np.array([]), np.empty((0, 0)), np.empty((0, 0))
     step = project.made_with["step"]
@@ -63,20 +63,15 @@ def between(project, method, across=8, down=4):
 
 
 def checks(project):
-    """Per position, in % of phase velocity: disagreement of the methods, their combined
-    uncertainty, and the forward-reverse difference of Common Zone."""
-    out = np.full((len(project.positions), 3), np.nan)
+    """Per position, in % of phase velocity: the uncertainty of the picks, and for Common Zone
+    the difference between shots on the two sides."""
+    out = np.full((len(project.positions), 2), np.nan)
     for i, p in enumerate(project.positions):
-        ok = {m: inversion.inputs(project, p, m)[1] for m in p.curves}
-        if len(ok) == 2:
-            a, b = p.curves["zone"], p.curves["cmpcc"]
-            both = ok["zone"] & ok["cmpcc"]
-            out[i, 0] = imaging.disagreement(a.pick, b.pick, both)
-            if both.sum() >= 5:
-                out[i, 1] = 100 * np.median(np.hypot(a.sd / a.pick, b.sd / b.pick)[both])
-        z = p.curves.get("zone")
-        if z is not None and z.forward is not None and z.reverse is not None:
-            out[i, 2] = imaging.disagreement(z.forward, z.reverse, ok["zone"])
+        c, ok = p.curve, inversion.inputs(project, p)[1]
+        if ok.sum() >= 5:
+            out[i, 0] = 100 * np.median((c.sd / c.pick)[ok])
+        if c.forward is not None and c.reverse is not None:
+            out[i, 1] = imaging.disagreement(c.forward, c.reverse, ok)
     return out
 
 
@@ -92,13 +87,12 @@ def mean_vs(profile, depth):
 
 
 def stale(project):
-    """(position, method) of every profile whose picks or settings changed since."""
-    keys = inversion.keys(project)
-    return {(i, m) for i, p in enumerate(project.positions) for m, q in p.profiles.items() if q.key != keys.get((i, m))}
+    """Positions whose picks or settings changed since they were inverted."""
+    return {i for i, p in enumerate(project.positions) if p.profile and p.profile.key != inversion.key(project, p)}
 
 
 def export(project, folder):
-    """Write curves, profiles, position summary and every setting. Returns the file names."""
+    """Write the results of the method in use: curves, profiles, position summary and every setting. Returns the file names."""
     os.makedirs(folder, exist_ok=True)
     f = project.freqs
 
@@ -112,34 +106,29 @@ def export(project, folder):
     curves, profiles, summary = [], [], []
     trust, old = checks(project), stale(project)
     for i, (p, t) in enumerate(zip(project.positions, trust)):
-        row = [p.x, *(round(float(v), 2) for v in t)]
-        for m in METHODS:
-            c, q = p.curves.get(m), p.profiles.get(m)
-            if c is not None:
-                v, ok = inversion.inputs(project, p, m)[:2]
-                curves += [[p.x, TITLES[m], float(f[k]), round(float(c.pick[k]), 2), round(float(v[k]), 2), round(float(c.sd[k]), 2),
-                            "yes" if ok[k] else "no", "yes" if c.pick[k] != c.auto[k] else "no"]
-                           for k in range(len(f)) if np.isfinite(c.pick[k])]
-            if q is not None:
-                a = np.percentile(q.vs, [50, 16, 84], axis=0)
-                profiles += [[p.x, TITLES[m], float(q.z[k]), *(round(float(v), 1) for v in a[:, k]),
-                              "yes" if q.z[k] <= q.zmax else "no"] for k in range(len(q.z))]
-            v30 = mean_vs(q, 30.0) if q else None
-            row += [c.shots if c else 0, round(q.misfit, 2) if q else np.nan, len(q.vs) if q else 0,
-                    round(q.zmax, 1) if q else np.nan, round(float(v30[0]), 1) if v30 else np.nan,
-                    ("yes" if (i, m) in old else "no") if q else ""]
+        c, q = p.curve, p.profile
+        v, ok = inversion.inputs(project, p)[:2]
+        curves += [[p.x, float(f[k]), round(float(c.pick[k]), 2), round(float(v[k]), 2), round(float(c.sd[k]), 2),
+                    "yes" if ok[k] else "no", "yes" if c.pick[k] != c.auto[k] else "no"]
+                   for k in range(len(f)) if np.isfinite(c.pick[k])]
+        row = [p.x, c.shots, *(round(float(v), 2) for v in t)]
+        if q is not None:
+            a = np.percentile(q.vs, [50, 16, 84], axis=0)
+            profiles += [[p.x, float(q.z[k]), *(round(float(v), 1) for v in a[:, k]), "yes" if q.z[k] <= q.zmax else "no"]
+                         for k in range(len(q.z))]
+            v30 = mean_vs(q, 30.0)
+            row += [round(q.misfit, 2), len(q.vs), round(q.zmax, 1), round(float(v30[0]), 1) if v30 else "",
+                    "yes" if p.use else "no", "yes" if i in old else "no"]
         summary.append(row)
     names = [
-        write("dispersion_curves.csv", ["x_m", "method", "frequency_hz", "picked_m_s", "inverted_m_s", "sd_m_s",
+        write("dispersion_curves.csv", ["x_m", "frequency_hz", "picked_m_s", "inverted_m_s", "sd_m_s",
                                         "used_in_inversion", "picked_by_hand"], curves),
-        write("vs_profiles.csv", ["x_m", "method", "depth_m", "vs_median_m_s", "vs_p16_m_s", "vs_p84_m_s",
-                                  "above_depth_limit"], profiles),
-        write("positions.csv", ["x_m", "method_disagreement_pct", "uncertainty_pct", "forward_reverse_pct"]
-              + [f"{m}_{k}" for m in METHODS for k in ("shots", "misfit", "models", "depth_limit_m", "vs30_m_s",
-                                                       "out_of_date")], summary)]
+        write("vs_profiles.csv", ["x_m", "depth_m", "vs_median_m_s", "vs_p16_m_s", "vs_p84_m_s", "above_depth_limit"], profiles),
+        write("positions.csv", ["x_m", "shots", "uncertainty_pct", "forward_reverse_pct", "misfit", "models", "depth_limit_m",
+                                "vs30_m_s", "in_section", "out_of_date"], summary)]
     from .. import __version__
     with open(os.path.join(folder, "settings.json"), "w", encoding="utf-8") as h:
-        json.dump(dict(app_version=__version__, images_made_with=project.made_with,
+        json.dump(dict(app_version=__version__, method=TITLES[project.method], images_made_with=project.made_with,
                        images_out_of_date=project.images_stale, inversion=asdict(project.invert),
                        picked_on_smoothed_image=project.smooth_image,
                        shots=[dict(name=s.name, source_m=None if np.isnan(s.sx) else s.sx, used=s.use,

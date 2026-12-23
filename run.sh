@@ -1,10 +1,8 @@
 #!/bin/sh
-# Starts SWDash. The first start installs what it needs into the venv folder.
-set -e
-cd "$(dirname "$0")"
-if [ ! -f venv/installed.txt ]; then
-  python3.12 -m venv venv || { echo "Python 3.12 is needed: https://www.python.org/downloads/"; exit 1; }
-  venv/bin/python -m pip install -r requirements.txt
-  echo done > venv/installed.txt
+# Starts SWDash. uv installs Python and the libraries on the first start and keeps them up to date.
+here=$(cd "$(dirname "$0")" && pwd)
+if ! command -v uv >/dev/null 2>&1; then
+  echo "uv was not found. Install it as shown on https://docs.astral.sh/uv/getting-started/installation/ and try again."
+  exit 1
 fi
-exec venv/bin/python -m maswapp "$@"
+exec uv run --project "$here" --locked --no-dev swdash "$@"

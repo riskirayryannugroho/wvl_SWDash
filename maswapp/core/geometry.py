@@ -3,7 +3,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from .methods import zones
+from .project import LENGTH
 
 
 def fill_receivers(shots, first, spacing, move=0.0, every=1):
@@ -133,33 +133,38 @@ def suggest(project):
     p.min_receivers = min(8, max(4, int(length / dx * 0.5)))
 
 
+def receivers_used(shot, x, method, p):
+    """Channels of one record that count at position x (bool), and how many trace pairs that is.
+    Follows the same rules as the processing in methods.py. p is an ImageSettings."""
+    d, live = np.abs(shot.rx - shot.sx), ~shot.dead
+    none = np.zeros(len(shot.rx), bool)
+    if method == "zone":
+        z = live & (np.abs(shot.rx - x) <= p.zone_length / 2 + 1e-6)
+        if z.sum() < p.min_receivers or shot.rx[z].min() < shot.sx < shot.rx[z].max():
+            return none, 0
+        return (z, 0) if p.min_offset <= d[z].min() <= p.max_offset else (none, 0)
+    near = np.flatnonzero(live & (np.abs(shot.rx - x) <= (p.max_spacing + p.bin_width) / 2 + 1e-6))
+    near = near[np.argsort(shot.rx[near])]
+    a, b = np.triu_indices(len(near), 1)
+    i, j = near[a], near[b]
+    lo, hi, first = shot.rx[i], shot.rx[j], np.minimum(d[i], d[j])
+    ok = (np.abs((lo + hi) / 2 - x) <= p.bin_width / 2 + 1e-6) & (hi - lo <= p.max_spacing + 1e-6)
+    ok &= ((shot.sx <= lo) | (shot.sx >= hi)) & (first >= p.min_offset) & (first <= p.max_offset)
+    none[i[ok]] = none[j[ok]] = True
+    return none, int(ok.sum())
+
+
 def coverage(project):
-    """What the present settings would give: (positions, shots per zone, pairs per midpoint)."""
-    st, p = project.stations(), project.image
-    if len(st) < 2 or p.step <= 0 or p.zone_length <= 0:
-        return np.array([]), np.array([]), np.array([])
-    x = positions(st, p)
-    shots, pairs = np.zeros(len(x), int), np.zeros(len(x), int)
-    for s in project.active():
-        rx = np.sort(s.rx[~s.dead])
-        d = np.abs(rx - s.sx)
-        i, j = np.triu_indices(len(rx), 1)
-        gap, mid = rx[j] - rx[i], (rx[i] + rx[j]) / 2
-        near = np.minimum(d[i], d[j])
-        ok = ((s.sx <= rx[i]) | (s.sx >= rx[j])) & (gap <= p.max_spacing + 1e-6)
-        ok &= (near >= p.min_offset) & (near <= p.max_offset)
-        mid = mid[ok]
-        for k, c in enumerate(x):
-            pairs[k] += int((np.abs(mid - c) <= p.bin_width / 2 + 1e-6).sum())
-            z = np.abs(rx - c) <= p.zone_length / 2 + 1e-6
-            if z.sum() >= p.min_receivers:
-                a = rx[z]
-                inside = a[0] < s.sx < a[-1]
-                shots[k] += int(not inside and p.min_offset <= d[z].min() <= p.max_offset)
-    return x, shots, pairs
+    """What the present settings would give: positions, and shots per zone or pairs per midpoint."""
+    st, p, m = project.stations(), project.image, project.method
+    if len(st) < 2 or min(p.step, getattr(p, LENGTH[m])) <= 0:
+        return np.array([]), np.array([])
+    x = positions(st, p, m)
+    got = [[receivers_used(s, c, m, p) for s in project.active()] for c in x]
+    return x, np.array([sum(int(u.any()) if m == "zone" else n for u, n in row) for row in got], int)
 
 
-def positions(stations, p):
-    class _L:
-        rx = stations
-    return zones(_L, p.zone_length, p.step)
+def positions(stations, p, method):
+    """Centres of the zones or midpoint bins along the line."""
+    half = getattr(p, LENGTH[method]) / 2
+    return np.arange(stations[0] + half, stations[-1] - half + 1e-6, p.step)

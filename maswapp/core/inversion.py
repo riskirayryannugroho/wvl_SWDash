@@ -83,11 +83,11 @@ def evodcinv_engine(freqs, c, error, depth, s):
 ENGINES = {"evodcinv": evodcinv_engine}
 
 
-def curve(project, pos, method):
+def curve(project, pos):
     """The curve to invert: picks inside the wavelength limits, smoothed as set. NaN elsewhere."""
     from .imaging import reliable
-    c = pos.curves[method]
-    ok = reliable(project.freqs, c.pick, project.spacing, project.made_with["zone_length"])
+    c = pos.curve
+    ok = reliable(project.freqs, c.pick, project.spacing, project.length)
     return smooth_curve(project.freqs, np.where(ok, c.pick, np.nan), errors(project, c), project.invert.curve_smoothing)
 
 
@@ -95,11 +95,10 @@ def errors(project, c):
     return np.maximum(np.nan_to_num(c.sd), project.invert.min_error / 100 * np.nan_to_num(c.pick))
 
 
-def inputs(project, pos, method):
+def inputs(project, pos):
     """What goes into the inversion: (velocities, mask, error, depth)."""
-    v = curve(project, pos, method)
-    depth = project.invert.depth or project.made_with["zone_length"] / 2
-    return v, np.isfinite(v), errors(project, pos.curves[method]), depth
+    v = curve(project, pos)
+    return v, np.isfinite(v), errors(project, pos.curve), project.invert.depth or project.length / 2
 
 
 def _hash(*parts):
@@ -109,20 +108,11 @@ def _hash(*parts):
     return h.hexdigest()
 
 
-def keys(project):
-    """Fingerprint of everything each inversion depends on: {(position, method): text}."""
+def key(project, pos):
+    """Fingerprint of everything one inversion depends on."""
+    v, ok, error, depth = inputs(project, pos)
     # raise the number when the engine changes, so that older results show as out of date
-    s, out = (2, astuple(project.invert)), {}
-    for i, pos in enumerate(project.positions):
-        for m in pos.curves:
-            v, ok, error, depth = inputs(project, pos, m)
-            out[i, m] = _hash(s, depth, project.freqs[ok], v[ok], error[ok])
-    return out
-
-
-def usable(project, method):
-    """Positions with enough picks to invert."""
-    return [i for i, p in enumerate(project.positions) if method in p.curves and inputs(project, p, method)[1].sum() >= 8]
+    return _hash((2, astuple(project.invert)), depth, project.freqs[ok], v[ok], error[ok])
 
 
 def run(freqs, inp, settings, key):

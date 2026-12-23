@@ -67,7 +67,7 @@ def test_pick_erase_track_restore(win):
     win.tabs.setCurrentWidget(page)
     win.state.select(0)
     pump()
-    c, w = p.positions[0].curves["zone"], page.plots["zone"].w
+    c, w = p.positions[0].curve, page.image.w
     page.snap.setChecked(False)
     drag(w, (30, 300), (40, 300))
     mid = (p.freqs > 31) & (p.freqs < 39)
@@ -88,17 +88,17 @@ def test_pick_erase_track_restore(win):
 def test_smoothing_controls(win):
     page, p = win.dispersion_page, win.state.project
     win.state.select(0)
-    c = p.positions[0].curves["cmpcc"]
+    c = p.positions[0].curve
     raw = c.pick.copy()
     page.smoothing.setCurrentText("Strong")
     assert p.invert.curve_smoothing == 1.0 and np.array_equal(c.pick, raw, equal_nan=True)
-    line = page.plots["cmpcc"].smooth
+    line = page.image.smooth
     assert line.isVisible() and not np.allclose(line.yData, raw, equal_nan=True)
     page.smoothing.setCurrentText("Off")
     assert not line.isVisible()
-    before = page.plots["zone"].img.image.copy()
+    before = page.image.img.image.copy()
     page.blur.setChecked(True)
-    assert not np.array_equal(before, page.plots["zone"].img.image)
+    assert not np.array_equal(before, page.image.img.image)
     page.blur.setChecked(False)
     page.smoothing.setCurrentText("Light")
 
@@ -139,18 +139,82 @@ def test_table_edit_and_paste(win):
     win.state.geometry.emit()
 
 
+def p_count(win):
+    return win.state.project.positions[0].curve.shots
+
+
+def test_input_gather(win):
+    """Only contributing records are listed, and both kinds of input are drawn."""
+    page = win.dispersion_page
+    win.tabs.setCurrentWidget(page)
+    win.state.select(0)                 # centred near 11.5 m, zone 0 to 23 m
+    names = [page.input.itemText(i) for i in range(page.input.count())]
+    assert names[0] == "demo 09, source at 29.5 m" and len(names) == p_count(win)
+    assert "receivers in the zone" in page.traces.plotItem.titleLabel.text
+    first = page.input.currentIndex()
+    page._next(1)
+    assert page.input.currentIndex() == first + 1
+
+
+def test_methods_are_separate(win):
+    """Switching the method shows its own results and keeps the other's picks."""
+    p, page = win.state.project, win.dispersion_page
+    p.positions[0].curve.pick[5] += 7
+    kept = p.positions[0].curve
+    win.method.setCurrentIndex(1)
+    assert p.method == "cmpcc" and p.positions == [] and not win.section_page.all.isEnabled()
+    win.make_images()
+    wait(win)
+    assert p.positions and p.positions[0].curve is not kept
+    page.input.setCurrentIndex(page.input.count() - 1)
+    assert "midpoint" in page.traces.plotItem.titleLabel.text
+    win.method.setCurrentIndex(0)
+    assert p.positions[0].curve is kept
+    page._restore()
+
+
+def test_profiles_toggle(win):
+    page, p = win.section_page, win.state.project
+    win.tabs.setCurrentWidget(page)
+    win.state.select(0)
+    win.invert(None)
+    wait(win)
+    assert list(page.on) == [0]
+    view = page.sec.vb
+
+    def click(i):
+        at = page.area.mapFromScene(view.mapViewToScene(QPointF(p.positions[i].x, 2.0)))
+        QTest.mouseClick(page.area.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+        pump(0.6)                       # longer than a double click
+    click(1)
+    assert list(page.on) == [0, 1] and win.state.position == 1
+    click(0)
+    assert list(page.on) == [1]
+    page.table.item(2, 1).setCheckState(Qt.Checked)
+    pump()
+    assert list(page.on) == [1, 2]
+    page.table.item(2, 2).setCheckState(Qt.Unchecked)
+    pump()
+    assert not p.positions[2].use and np.isnan(page.g[2][:, 2]).all()
+    page._hide()
+    assert page.on == {} and p.positions[1].profile
+    for q in p.positions:
+        q.profile = None
+    win.state.profiles.emit()
+
+
 def test_invert_save_open(win, tmp_path):
     win.invert([1])
     wait(win)
     q = win.state.project.positions
-    assert set(q[1].profiles) == {"zone", "cmpcc"} and not q[0].profiles
+    assert q[1].profile and not q[0].profile
     f = str(tmp_path / "a.swd")
     assert win.save_path(f) and not win.state.dirty
     win.export_to(str(tmp_path))
     assert (tmp_path / "section.png").stat().st_size > 10000
     win.open_path(f)
     wait(win)
-    assert win.state.project.path == f and win.state.project.positions[1].profiles
+    assert win.state.project.path == f and win.state.project.positions[1].profile
     win.state.picks.emit(0)
     assert win.state.dirty
 

@@ -24,12 +24,6 @@ def _norm(img):
 
 # ---- Common Zone ---------------------------------------------------------------------------
 
-def zones(line, length, step):
-    """Centres of receiver zones of a given length (m), moved by step (m)."""
-    lo, hi = line.rx[0], line.rx[-1]
-    return np.arange(lo + length / 2, hi - length / 2 + 1e-6, step)
-
-
 def zone_images(line, centre, length, vels, min_off, max_off, min_rx=8):
     """One normalised image per suitable shot. Returns images, shot ids, +1 forward/-1 reverse."""
     inz = np.abs(line.rx - centre) <= length / 2 + 1e-6

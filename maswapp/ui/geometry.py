@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGridLayout, QGroup
                                QVBoxLayout, QWidget)
 
 from ..core import geometry
+from ..core.project import TITLES
 from . import style
 from .common import Table, button, number, soft, to_number
 
@@ -59,19 +60,17 @@ class GeometryPage(QWidget):
         self.map = style.plot("Line map", "Position along the line (m)", "Record")
         self.map.invertY(True)
         self.map.scene().sigMouseClicked.connect(self._map_click)
-        self.cov_shots = style.plot("Coverage with the present image settings", "", "Shots per zone")
-        self.cov_pairs = style.plot("", "Position along the line (m)", "Pairs per midpoint")
-        for w in (self.cov_shots, self.cov_pairs):
-            w.setXLink(self.map)
-            w.setMouseEnabled(y=False)
-            w.showGrid(y=True, alpha=0.15)
-            w.getAxis("left").setWidth(58)
+        self.cover = style.plot("", "Position along the line (m)")
+        self.cover.setXLink(self.map)
+        self.cover.setMouseEnabled(y=False)
+        self.cover.showGrid(y=True, alpha=0.15)
+        self.cover.getAxis("left").setWidth(58)
         self.map.getAxis("left").setWidth(58)
         self.issues = QListWidget()
         self.issues.setWordWrap(True)
         self.issues.itemClicked.connect(self._issue)
         right = QSplitter(Qt.Vertical)
-        for w, f in ((self.map, 4), (self.cov_shots, 2), (self.cov_pairs, 2)):
+        for w, f in ((self.map, 4), (self.cover, 2)):
             right.addWidget(w)
             right.setStretchFactor(right.count() - 1, f)
         box = QGroupBox("Geometry checks")
@@ -79,7 +78,7 @@ class GeometryPage(QWidget):
         b.setContentsMargins(0, 0, 0, 0)
         b.addWidget(self.issues)
         right.addWidget(box)
-        right.setSizes([330, 170, 170, 130])
+        right.setSizes([400, 240, 160])
 
         self.body = QSplitter()
         self.body.addWidget(left)
@@ -94,6 +93,7 @@ class GeometryPage(QWidget):
         state.replaced.connect(self.refresh)
         state.geometry.connect(self.refresh)
         state.settings.connect(self._coverage)
+        state.method.connect(self._coverage)
         state.shot.connect(self._show_shot)
         self.refresh()
 
@@ -206,16 +206,18 @@ class GeometryPage(QWidget):
         self.map.autoRange()
 
     def _coverage(self):
-        p = self.state.project
-        x, shots, pairs = geometry.coverage(p)
-        for w, v, need in ((self.cov_shots, shots, p.image.min_shots), (self.cov_pairs, pairs, None)):
-            w.clear()
-            if len(x):
-                w.addItem(pg.BarGraphItem(x=x, height=v, width=0.85 * p.image.step, pen=pg.mkPen(None), brush=style.BLUE))
-                w.setYRange(0, max(v.max(), 1) * 1.05, padding=0)
-                if need:
-                    w.addItem(pg.InfiniteLine(need, angle=0, pen=pg.mkPen(style.RED, style=Qt.DashLine), label="least",
-                                              labelOpts=dict(position=0.03, color=style.RED)))
+        p, w = self.state.project, self.cover
+        x, count = geometry.coverage(p)
+        zone = p.method == "zone"
+        w.clear()
+        w.setTitle(f"{TITLES[p.method]} coverage with the present settings", color=style.INK, size="10pt")
+        w.setLabel("left", "Shots per zone" if zone else "Pairs per midpoint")
+        if len(x):
+            w.addItem(pg.BarGraphItem(x=x, height=count, width=0.85 * p.image.step, pen=pg.mkPen(None), brush=style.BLUE))
+            w.setYRange(0, max(count.max(), 1) * 1.05, padding=0)
+            if zone:
+                w.addItem(pg.InfiniteLine(p.image.min_shots, angle=0, pen=pg.mkPen(style.RED, style=Qt.DashLine), label="least",
+                                          labelOpts=dict(position=0.03, color=style.RED)))
 
     def _check(self):
         self.issues.clear()

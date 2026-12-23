@@ -7,7 +7,7 @@ from dataclasses import asdict
 import numpy as np
 
 from . import geometry, imaging, inversion, line as lines
-from .project import METHODS
+from .project import Results, TITLES
 
 _LINE = None
 
@@ -48,7 +48,7 @@ def _run(pool, fn, jobs, progress, cancelled):
 
 
 def make_images(project, progress=lambda a, b: None, cancelled=lambda: False):
-    """Both methods along the line. Returns a dict for apply_images(), or None if cancelled."""
+    """The method in use, along the line. Returns Results for apply_images(), or None if cancelled."""
     key, p = project.current_images_key(), project.image
     bad = p.problems()
     if bad:
@@ -57,39 +57,38 @@ def make_images(project, progress=lambda a, b: None, cancelled=lambda: False):
         raise ValueError("No shot has a complete geometry yet.")
     line = lines.build(project)
     vels = np.arange(p.vmin, p.vmax + p.dv / 2, p.dv)
-    xs, dx = geometry.positions(line.rx, p), project.receiver_spacing()
+    xs, dx = geometry.positions(line.rx, p, project.method), project.receiver_spacing()
     if len(xs) == 0:
-        raise ValueError("The zone is longer than the line. Choose a shorter zone.")
+        raise ValueError(f"The {'zone' if project.method == 'zone' else 'largest pair spacing'} is longer than the line. Make it shorter.")
     made = asdict(p)
-    out = _run(_pool(len(xs), line), _image, [(x, p, vels, dx) for x in xs], progress, cancelled)
+    out = _run(_pool(len(xs), line), _image, [(x, project.method, p, vels, dx) for x in xs], progress, cancelled)
     if out is None:
         return None
-    out = [q for q in out if q.curves]
+    out = [q for q in out if q]
     if not out:
-        raise ValueError("No position has enough shots. Lower the least number of shots, or widen the offsets.")
-    return dict(positions=out, freqs=line.freqs, vels=vels, images_key=key, made_with=made, spacing=dx)
+        raise ValueError(f"No position has enough shots for {TITLES[project.method]}. Lower the least number of shots, or widen the offsets.")
+    return Results(out, line.freqs, vels, key, made, dx)
 
 
 def apply_images(project, result):
-    for k, v in result.items():
-        setattr(project, k, v)
+    project.results[project.method] = result
 
 
 def make_profiles(project, only=None, progress=lambda a, b: None, cancelled=lambda: False):
-    """Invert every curve (or the positions in `only`). Returns {(position, method): Profile}."""
+    """Invert every curve (or the positions in `only`). Returns {position: Profile}."""
     bad = project.invert.problems()
     if bad:
         raise ValueError(" ".join(bad))
-    s, keys, pos = project.invert, inversion.keys(project), project.positions
-    where = [(i, m) for m in METHODS for i in inversion.usable(project, m) if only is None or i in only]
+    inp = {i: inversion.inputs(project, q) for i, q in enumerate(project.positions) if only is None or i in only}
+    where = [i for i, v in inp.items() if v[1].sum() >= 8]
     if not where:
         raise ValueError("No curve has the 8 usable picks an inversion needs.")
-    inp = {w: inversion.inputs(project, pos[w[0]], w[1]) for w in where}
-    out = _run(_pool(len(where)), _invert, [(project.freqs, inp[w], s, keys[w]) for w in where], progress, cancelled)
+    jobs = [(project.freqs, inp[i], project.invert, inversion.key(project, project.positions[i])) for i in where]
+    out = _run(_pool(len(where)), _invert, jobs, progress, cancelled)
     return None if out is None else dict(zip(where, out))
 
 
 def apply_profiles(project, result, only=None):
     for i, pos in enumerate(project.positions):
         if only is None or i in only:
-            pos.profiles = {m: result[i, m] for m in METHODS if (i, m) in result}
+            pos.profile = result.get(i)

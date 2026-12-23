@@ -1,0 +1,36 @@
+[project]
+name = "wvl-swdash"
+description = "Active-shot MASW desktop app: field records to a 2D Vs section"
+readme = "README.md"
+dynamic = ["version"]
+# evodcinv 2.2.2 needs NumPy 1.x, which has no build for Python 3.13 or newer
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "disba>=0.7.0",
+    "evodcinv==2.2.2",
+    "matplotlib>=3.9",
+    "numpy>=1.26.4,<2",
+    "obspy>=1.4.2",
+    "pyqtgraph>=0.14.0",
+    "pyside6-essentials>=6.8",
+    "scipy>=1.13",
+]
+
+[project.scripts]
+swdash = "maswapp.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "maswapp/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["maswapp"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -5,7 +5,7 @@ import pytest
 
 from maswapp.core import geometry, imaging, importers, line, methods as m, section, synth, tasks
 from maswapp.core.demo import demo_project
-from maswapp.core.project import Project, Shot
+from maswapp.core.project import METHODS, Project, Shot
 
 V = np.arange(100.0, 500.0, 2.0)
 
@@ -27,7 +27,7 @@ def curves(p, x=48.0):
     ln = line.build(p)
     q = p.image
     q.resamples = 4
-    return ln.freqs, imaging.image_position(ln, x, q, V, p.receiver_spacing()).curves
+    return ln.freqs, {k: imaging.image_position(ln, x, k, q, V, p.receiver_spacing()).curve for k in METHODS}
 
 
 @pytest.mark.parametrize("method", ["zone", "cmpcc"])
@@ -99,12 +99,27 @@ def test_coverage_matches_processing():
     p = demo_project()
     p.shots = p.shots[::3]
     p.shots[2].dead[10:20] = True
-    x, shots, pairs = geometry.coverage(p)
+    p.shots[4].rx = p.shots[4].rx[::-1].copy()
+    p.image.bin_width, p.image.max_spacing = 3.0, 19.0
     ln, q = line.build(p), p.image
+    x, shots = geometry.coverage(p)
     for k in range(len(x)):
-        im = m.zone_images(ln, x[k], q.zone_length, V, q.min_offset, q.max_offset, q.min_receivers)[0]
-        assert len(im) == shots[k]
+        assert len(m.zone_images(ln, x[k], q.zone_length, V, q.min_offset, q.max_offset, q.min_receivers)[0]) == shots[k]
+    p.method = "cmpcc"
+    x, pairs = geometry.coverage(p)
+    for k in range(len(x)):
         assert m.cmpcc_gathers(ln, x[k], q.bin_width, q.max_spacing, q.min_offset, q.max_offset)[2].sum() == pairs[k]
+    assert pairs.sum() > 1000
+
+
+def test_cmp_gather_moves_out(base):
+    """Correlated traces arrive later at larger spacings, at a surface-wave speed."""
+    ln = line.build(base)
+    sp, t, d = imaging.cmp_gather(ln, 48.0, base.image)
+    peak = t[d.argmax(axis=1)]
+    assert np.all(np.diff(sp) > 0) and d.shape == (len(sp), len(t))
+    # the envelope travels at group velocity, which is below the phase velocity here
+    assert 110 < 1 / np.polyfit(sp, peak, 1)[0] < 260
 
 
 def test_fill_and_stack():
@@ -149,30 +164,36 @@ def test_unreadable_file(tmp_path):
     assert shots == [] and failed[0].startswith("x.dat")
 
 
-def test_whole_chain_and_file(tmp_path):
-    """Demo line through both methods, inversion, saving and export."""
+@pytest.mark.parametrize("method", METHODS)
+def test_whole_chain_and_file(tmp_path, method):
+    """Demo line through one method, inversion, saving and export."""
     p = demo_project()
-    p.image.step, p.image.resamples = 16.0, 10
+    p.method, p.image.step, p.image.resamples = method, 24.0, 10
     seen = []
     tasks.apply_images(p, tasks.make_images(p, lambda a, b: seen.append(a)))
     assert seen[-1] == len(p.positions) and not p.images_stale
     tasks.apply_profiles(p, tasks.make_profiles(p))
     q = p.positions[0]
-    for k in q.profiles.values():
-        v = np.median(k.vs, axis=0)
-        assert abs(v[k.z < 3].mean() / 180 - 1) < 0.12
-        assert np.nanmedian(np.abs(k.fit[0] / synth.curve(synth.LEFT, p.freqs) - 1)) < 0.04
+    v = np.median(q.profile.vs, axis=0)
+    assert abs(v[q.profile.z < 3].mean() / 180 - 1) < 0.12
+    assert np.nanmedian(np.abs(q.profile.fit[0] / synth.curve(synth.LEFT, p.freqs) - 1)) < 0.04
+    p.positions[1].use = False
     f = str(tmp_path / "line.swd")
     p.save(f)
     r = Project.load(f)
-    assert not r.images_stale and not section.stale(r)
-    assert np.array_equal(r.positions[0].curves["cmpcc"].pick, q.curves["cmpcc"].pick)
-    r.positions[0].curves["zone"].pick[20] += 9
-    assert section.stale(r) == {(0, "zone")} and r.positions[0].curves["zone"].edited
-    r.shots[0].dead[3] = True
-    assert r.images_stale
+    assert r.method == method and not r.images_stale and not section.stale(r) and not r.positions[1].use
+    assert np.array_equal(r.positions[0].curve.pick, q.curve.pick)
+    r.positions[0].curve.pick[20] += 9
+    assert section.stale(r) == {0} and r.positions[0].curve.edited
     names = section.export(r, str(tmp_path / "out"))
     assert all((tmp_path / "out" / n).stat().st_size > 100 for n in names)
+    # the other method's own setting changes nothing here, and its results are separate
+    r.image.bin_width, r.image.zone_length = (9.0, r.image.zone_length) if method == "zone" else (r.image.bin_width, 9.0)
+    assert not r.images_stale
+    r.shots[0].dead[3] = True
+    assert r.images_stale
+    r.method = "cmpcc" if method == "zone" else "zone"
+    assert r.positions == []
 
 
 def test_cancel():
@@ -210,18 +231,53 @@ def test_interpolated_section():
     """Passes through the profiles, follows the depth limit, and leaves gaps blank."""
     from maswapp.core.project import Position, Profile
     z = np.arange(0.25, 12, 0.5)
-    p = Project(made_with=dict(step=4.0))
+    p = Project()
+    p.made_with["step"] = 4.0
     for i, v in enumerate((200.0, 300.0, 300.0, 400.0)):
-        q = Position(4.0 * i)
-        if i != 2:
-            q.profiles["zone"] = Profile(z, np.tile(v + 5 * z, (3, 1)), np.empty((0, 0)), 0.5, "", 10.0 if i else 6.0)
-        p.positions.append(q)
-    x, d, vs, spread = section.between(p, "zone")
+        q = Profile(z, np.tile(v + 5 * z, (3, 1)), np.empty((0, 0)), 0.5, "", 10.0 if i else 6.0)
+        p.positions.append(Position(4.0 * i, None, q, use=i != 2))
+    x, d, vs, spread = section.between(p)
     at = lambda a, b: vs[np.abs(d - b).argmin(), np.abs(x - a).argmin()]
     assert abs(at(0, 3) - 215) < 9 and abs(at(2, 3) - 265) < 9 and abs(at(4, 3) - 315) < 9
     assert np.isnan(at(0, 8)) and np.isfinite(at(4, 8)) and np.isnan(at(8, 3)) and abs(at(12, 3) - 415) < 9
-    p.positions = p.positions[:1]
-    assert np.isfinite(section.between(p, "zone")[2]).any()
+    assert np.isnan(section.grid(p)[2][:, 2]).all()
+    del p.positions[1:]
+    assert np.isfinite(section.between(p)[2]).any()
+
+
+def test_opens_format_1(tmp_path):
+    """Files of the first versions held both methods at each position."""
+    import json
+    import zipfile
+    p = demo_project()
+    p.image.step, p.image.resamples = 36.0, 3
+    for k in METHODS:
+        p.method = k
+        tasks.apply_images(p, tasks.make_images(p))
+    f = str(tmp_path / "new.swd")
+    p.save(f)
+    old = str(tmp_path / "old.swd")
+    with zipfile.ZipFile(f) as a, zipfile.ZipFile(old, "w") as b:
+        meta = json.loads(a.read("project.json"))
+        r = meta.pop("results")
+        meta.pop("method")
+        meta.update(format=1, images_key="x", made_with=r["zone"]["made_with"], spacing=1.0, positions=[
+            dict(x=row["x"], curves={k: r[k]["positions"][i]["curve"] for k in METHODS}, profiles={})
+            for i, row in enumerate(r["zone"]["positions"])])
+        b.writestr("project.json", json.dumps(meta))
+        for n in a.namelist():
+            part = n[:-4].split(".")
+            if len(part) == 2 and part[0] == "cmpcc":
+                continue
+            if part[0] in METHODS:
+                n2 = part[1] if len(part) == 2 else f"p{part[1]}.curves.{part[0]}.{part[3]}"
+                b.writestr(n2 + ".npy", a.read(n))
+            elif n.endswith(".npy"):
+                b.writestr(n, a.read(n))
+    q = Project.load(old)
+    for k in METHODS:
+        assert [c.x for c in q.results[k].positions] == [c.x for c in p.results[k].positions]
+        assert np.array_equal(q.results[k].positions[1].curve.pick, p.results[k].positions[1].curve.pick)
 
 
 def test_smooth_image_keeps_ridge(base):

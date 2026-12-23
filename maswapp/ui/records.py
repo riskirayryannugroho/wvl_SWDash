@@ -1,13 +1,11 @@
 """Page 2: shot gathers, dead and reversed traces, mute."""
 import numpy as np
-import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QListWidget, QRadioButton, QVBoxLayout, QWidget)
-from scipy.signal import butter, sosfiltfilt
 
 from ..core import geometry
-from ..core.line import mute_window, suspect_traces
-from . import style
+from ..core.line import suspect_traces
+from . import gather, style
 from .common import Form, button, number, side_panel, soft
 
 
@@ -54,7 +52,7 @@ class RecordsPage(QWidget):
         d.addRow("From", self.lo)
         d.addRow("To", self.hi)
         d.addRow(soft("Each trace is scaled to its own peak. The band-pass changes the display only: "
-                      "both methods treat every frequency on its own."))
+                      "the processing treats every frequency on its own."))
         self.kind.currentIndexChanged.connect(self.draw)
         for w in (self.gain, self.tmax, self.lo, self.hi):
             w.valueChanged.connect(self.draw)
@@ -64,7 +62,7 @@ class RecordsPage(QWidget):
         m = QVBoxLayout(mute)
         m.setContentsMargins(0, 0, 0, 0)
         self.mute = Form(lambda: state.project.image, [
-            ("mute", "Keep only the surface-wave cone", "", 0, 0, 0, None, "Used by both methods, in every record"),
+            ("mute", "Keep only the surface-wave cone", "", 0, 0, 0, None, "Used in every record"),
             ("mute_fast", "Fastest", "m/s", 10, 9000, 50, 0, "Earlier arrivals are removed"),
             ("mute_slow", "Slowest", "m/s", 5, 5000, 10, 0, "Later arrivals are removed"),
             ("mute_pad", "Extra time", "s", 0, 5, 0.01, 3, "Kept on both sides of the cone")])
@@ -112,62 +110,16 @@ class RecordsPage(QWidget):
         shots = self.state.project.shots
         return shots[self.state.current_shot] if shots else None
 
-    def _positions(self, s):
-        """Receiver positions, or channel numbers while the geometry is missing."""
-        ok = np.isfinite(s.rx).all() and len(np.unique(s.rx)) == len(s.rx)
-        return (s.rx, True) if ok else (np.arange(1.0, len(s.data) + 1), False)
-
     def draw(self, *_):
-        self.plot.clear()
         s = self._shot()
         if s is None or not self.isVisible():
+            self.plot.clear()
             return
-        x, placed = self._positions(s)
-        self.plot.setLabel("bottom", "Position along the line (m)" if placed else "Channel (no positions yet)")
-        d, p = s.signal(), self.state.project.image
-        if self.filter.isChecked() and self.lo.value() < self.hi.value() < 0.49 / s.dt and d.shape[1] > 30:
-            d = sosfiltfilt(butter(3, [self.lo.value(), self.hi.value()], "band", fs=1 / s.dt, output="sos"), d, axis=1)
-        if p.mute and s.located:
-            d = d * mute_window(s, p)
-        t = s.times
-        keep = t <= self.tmax.value()
-        d, t = d[:, keep], t[keep]
-        if len(t) < 2:
-            return
-        top = np.abs(d).max(axis=1, keepdims=True)
-        d = np.divide(d, top, out=np.zeros_like(d), where=top > 0)
-        gap = float(np.median(np.diff(np.sort(x)))) if len(x) > 1 else 1.0
-        if self.kind.currentIndex() == 0:
-            wig = np.clip(d * self.gain.value() * 0.5, -1, 1) * gap
-            for mask, c in ((~s.dead & ~s.flip, style.INK), (~s.dead & s.flip, style.ORANGE), (s.dead, "#e4a3a3")):
-                if mask.any():
-                    n, xs = int(mask.sum()), (x[mask, None] + wig[mask])
-                    join = np.ones(xs.shape, bool)
-                    join[:, -1] = False
-                    self.plot.addItem(pg.PlotCurveItem(xs.ravel(), np.tile(t, n), connect=join.ravel().astype(np.int32),
-                                                       pen=pg.mkPen(c, width=1)))
-        else:
-            grid = np.arange(x.min(), x.max() + gap / 2, gap)
-            near = np.abs(grid[:, None] - x[None]).argmin(axis=1)
-            show = d[near] * ~s.dead[near, None]
-            im = pg.ImageItem((np.clip(show * self.gain.value(), -1, 1)).T.astype(np.float32), levels=(-1, 1))
-            im.setColorMap(pg.ColorMap([0, .5, 1], ["#dc3c3d", "#ffffff", "#257de0"]))
-            im.setRect(grid[0] - gap / 2, t[0], gap * len(grid), t[-1] - t[0])
-            self.plot.addItem(im)
-        if placed and np.isfinite(s.sx):
-            self.plot.addItem(pg.ScatterPlotItem([s.sx], [0], size=14, symbol="star", pen=None, brush=style.ORANGE))
-            if p.mute:
-                g = np.linspace(min(x.min(), s.sx), max(x.max(), s.sx), 300)
-                off = np.abs(g - s.sx)
-                for y in (off / p.mute_fast - p.mute_pad, off / p.mute_slow + p.mute_pad):
-                    self.plot.addItem(pg.PlotCurveItem(g, y, pen=pg.mkPen(style.AQUA, width=2)))
+        band = (self.lo.value(), self.hi.value()) if self.filter.isChecked() else None
+        gather.draw(self.plot, s, self.state.project.image, self.tmax.value(), self.gain.value(), band,
+                    density=self.kind.currentIndex() == 1)
         where = f"source at {s.sx:g} m" if np.isfinite(s.sx) else "source has no position"
         self.plot.setTitle(f"{s.name}: {where}, {int((~s.dead).sum())} live of {len(s.dead)} channels", color=style.INK, size="10pt")
-        self.plot.setYRange(t[0], t[-1], padding=0.01)
-        lo, hi = x.min(), x.max()
-        if placed and np.isfinite(s.sx):
-            lo, hi = min(lo, s.sx), max(hi, s.sx)
-        self.plot.setXRange(lo - gap, hi + gap, padding=0.01)
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -178,7 +130,7 @@ class RecordsPage(QWidget):
         if s is None or e.button() != Qt.LeftButton:
             return
         at = self.plot.getViewBox().mapSceneToView(e.scenePos()).x()
-        x, _ = self._positions(s)
+        x, _ = gather.positions(s)
         k = int(np.abs(x - at).argmin())
         if abs(x[k] - at) > np.median(np.diff(np.sort(x))):
             return

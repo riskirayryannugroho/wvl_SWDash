@@ -16,6 +16,7 @@ class State(QObject):
     replaced = Signal()         # another project, or records added or removed
     geometry = Signal()         # positions, edits or which records are used
     settings = Signal()         # image settings
+    method = Signal()           # the other method was chosen
     images = Signal()           # new images and picks
     picks = Signal(int)         # picks of one position
     profiles = Signal()         # new inversion results
@@ -30,6 +31,7 @@ class State(QObject):
         self.position = 0
         self.current_shot = 0
         self.geometry.connect(self._geometry)
+        self.method.connect(self._mark)
         for s in (self.settings, self.images, self.picks, self.profiles):
             s.connect(self._mark)
 
@@ -38,7 +40,7 @@ class State(QObject):
 
     def _geometry(self):
         self.dirty = True
-        if not self.own_settings and not self.project.positions:
+        if not self.own_settings and not any(r.positions for r in self.project.results.values()):
             suggest(self.project)
             self.settings.emit()
 
@@ -52,6 +54,17 @@ class State(QObject):
         if self.project.positions:
             self.position = min(max(i, 0), len(self.project.positions) - 1)
             self.selected.emit(self.position)
+
+    def choose(self, method):
+        """Switch between Common Zone and CMPCC. Each keeps its own images, picks and profiles."""
+        p = self.project
+        if method == p.method:
+            return
+        here = p.positions[self.position].x if p.positions else None
+        p.method = method
+        xs = [q.x for q in p.positions]
+        self.position = min(range(len(xs)), key=lambda i: abs(xs[i] - here)) if xs and here is not None else 0
+        self.method.emit()
 
     def select_shot(self, i):
         if self.project.shots:

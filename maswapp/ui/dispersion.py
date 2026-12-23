@@ -1,14 +1,17 @@
-"""Page 3: Common Zone and CMPCC images side by side, with picking."""
+"""Page 3: the input shot gather beside the dispersion image made from it, with picking."""
+import dataclasses
+
 import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QRadioButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from ..core import inversion, methods, section
+from ..core import imaging, inversion, line as lines, methods, section
+from ..core.geometry import receivers_used
 from ..core.smooth import smooth_image
-from ..core.project import METHODS, TITLES
-from . import style
+from ..core.project import ImageSettings, TITLES
+from . import gather, style
 from .common import Form, MapChoice, button, notice, side_panel, soft
 
 IMAGE_ROWS = [
@@ -20,17 +23,18 @@ IMAGE_ROWS = [
     ("dv", "Velocity step", "m/s", 0.5, 100, 1, 1, ""),
     ("min_offset", "Smallest offset", "m", 0, 5000, 1, 1, "From the source to the nearest receiver of a zone or pair"),
     ("max_offset", "Largest offset", "m", 0, 5000, 5, 1, "From the source to the nearest receiver of a zone or pair"),
-    ("step", "Distance between profiles", "m", 0.1, 1000, 1, 2, "Both methods are calculated at the same positions"),
+    ("step", "Distance between profiles", "m", 0.1, 1000, 1, 2, "Also the distance between the 1D Vs profiles"),
     ("min_shots", "Least number of shots", "", 1, 1000, 1, 0, "Positions with fewer shots are left out"),
     ("resamples", "Redraws for uncertainty", "", 0, 1000, 10, 0,
      "How often the shots are redrawn at random to measure the spread of the picks")]
 ZONE_ROWS = [
     ("zone_length", "Zone length", "m", 0.5, 5000, 1, 2, "Longer zones reach deeper but blur sideways change. "
-     "It also sets the longest wavelength used by both methods."),
+     "It also sets the longest wavelength used."),
     ("min_receivers", "Least receivers", "", 3, 1000, 1, 0, "Live receivers a shot needs inside the zone")]
 CMP_ROWS = [
     ("bin_width", "Midpoint bin width", "m", 0.05, 1000, 0.5, 2, "Pairs whose midpoint is inside the bin are used"),
-    ("max_spacing", "Largest pair spacing", "m", 0.5, 5000, 1, 2, "Shorter spacings give finer sideways detail")]
+    ("max_spacing", "Largest pair spacing", "m", 0.5, 5000, 1, 2, "Shorter spacings give finer sideways detail. "
+     "It also sets the longest wavelength used.")]
 
 
 SMOOTHING = (("Off", 0.0), ("Light", 0.5), ("Strong", 1.0))        # octaves of frequency
@@ -61,38 +65,40 @@ class PickBox(pg.ViewBox):
 
 
 class ImagePlot:
-    def __init__(self, method, on_stroke):
-        self.method, self.box = method, PickBox()
-        self.w = style.plot(TITLES[method], "Frequency (Hz)", "Phase velocity (m/s)", self.box)
-        self.box.stroke.connect(lambda a, b, end: on_stroke(method, a, b, end))
+    def __init__(self, on_stroke):
+        self.box = PickBox()
+        self.w = style.plot("Dispersion image", "Frequency (Hz)", "Phase velocity (m/s)", self.box)
+        self.box.stroke.connect(on_stroke)
         self.img = pg.ImageItem()
         self.img.setColorMap(style.IMAGE)
         self.limits = [pg.PlotCurveItem(pen=pg.mkPen(style.SOFT, width=1.5, style=Qt.DashLine)) for _ in range(2)]
         self.err = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=0, pen=pg.mkPen("#191919", width=1))
-        self.other = pg.PlotCurveItem(pen=pg.mkPen(style.AQUA, width=2), connect="finite")
         self.fwd = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2), connect="finite")
         self.rev = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2, style=Qt.DashLine), connect="finite")
         self.smooth = pg.PlotCurveItem(pen=pg.mkPen(style.ORANGE, width=3), shadowPen=pg.mkPen("w", width=6), connect="finite")
         self.used = pg.ScatterPlotItem(size=8, pen=pg.mkPen("w", width=1), brush=style.ORANGE)
         self.unused = pg.ScatterPlotItem(size=7, pen=pg.mkPen(style.ORANGE, width=1.5), brush="w")
-        for i in (self.img, *self.limits, self.err, self.other, self.fwd, self.rev, self.unused, self.used, self.smooth):
+        self.items = (self.img, *self.limits, self.err, self.fwd, self.rev, self.unused, self.used, self.smooth)
+        for i in self.items:
             self.w.addItem(i)
+            i.setVisible(False)
 
-    def show(self, project, pos, show_other, show_sides, rescale):
-        f, v, c = project.freqs, project.vels, pos.curves.get(self.method)
-        items = (self.img, *self.limits, self.err, self.other, self.fwd, self.rev, self.unused, self.used, self.smooth)
-        for i in items:
-            i.setVisible(c is not None)
-        if c is None:
-            self.w.setTitle(f"{TITLES[self.method]}: too few shots here", color=style.INK, size="10pt")
-            return
+    def clear(self, text):
+        for i in self.items:
+            i.setVisible(False)
+        self.w.setTitle(text, color=style.INK, size="10pt")
+
+    def show(self, project, pos, show_sides, rescale):
+        f, v, c = project.freqs, project.vels, pos.curve
+        for i in self.items:
+            i.setVisible(True)
         df, dv = f[1] - f[0], v[1] - v[0]
         self.img.setImage(shown(project, c).astype(np.float32), levels=(0, 1))
         self.img.setRect(f[0] - df / 2, v[0] - dv / 2, df * len(f), dv * len(v))
-        for item, lam in zip(self.limits, (2 * project.spacing, project.made_with["zone_length"])):
+        for item, lam in zip(self.limits, (2 * project.spacing, project.length)):
             y = f * lam
             item.setData(f, np.where((y >= v[0]) & (y <= v[-1]), y, np.nan), connect="finite")
-        v_in, ok, error, _ = inversion.inputs(project, pos, self.method)
+        v_in, ok, error, _ = inversion.inputs(project, pos)
         smoothed = project.invert.curve_smoothing > 0
         self.smooth.setVisible(smoothed)
         self.smooth.setData(f, v_in, connect="finite")
@@ -102,16 +108,12 @@ class ImagePlot:
         self.used.setData(f[ok], c.pick[ok])
         self.unused.setData(f[have & ~ok], c.pick[have & ~ok])
         self.err.setData(x=f[ok], y=c.pick[ok], height=2 * error[ok])
-        o = pos.curves.get("cmpcc" if self.method == "zone" else "zone")
-        self.other.setVisible(show_other and o is not None)
-        if o is not None:
-            self.other.setData(f, o.pick, connect="finite")
         for item, y in ((self.fwd, c.forward), (self.rev, c.reverse)):
             item.setVisible(show_sides and y is not None)
             if y is not None:
                 item.setData(f, y, connect="finite")
-        count = f"{c.count} shots" if self.method == "zone" else f"{c.count} pairs from {c.shots} shots"
-        self.w.setTitle(f"{TITLES[self.method]} at {pos.x:g} m: {count}{', edited by hand' if c.edited else ''}",
+        count = f"{c.count} shots" if project.method == "zone" else f"{c.count} pairs from {c.shots} shots"
+        self.w.setTitle(f"{TITLES[project.method]} at {pos.x:g} m: {count}{', edited by hand' if c.edited else ''}",
                         color=style.INK, size="10pt")
         if rescale:
             self.w.setRange(xRange=(f[0], f[-1]), yRange=(v[0], v[-1]), padding=0.01)
@@ -124,7 +126,7 @@ class DispersionPage(QWidget):
         get = lambda: state.project.image
         self.forms = [Form(get, r) for r in (ZONE_ROWS, CMP_ROWS, IMAGE_ROWS)]
         boxes = []
-        for title, f in zip(("Common Zone", "CMPCC", "Both methods"), self.forms):
+        for title, f in zip(("Common Zone", "CMPCC", "Image"), self.forms):
             b = QGroupBox(title)
             lay = QVBoxLayout(b)
             lay.setContentsMargins(0, 0, 0, 0)
@@ -141,13 +143,25 @@ class DispersionPage(QWidget):
         lay.addWidget(self.map)
         boxes.insert(0, look)
 
-        self.plots = {m: ImagePlot(m, self._stroke) for m in METHODS}
-        a, b = (self.plots[m].w for m in METHODS)
-        b.setXLink(a)
-        b.setYLink(a)
+        self.own = boxes[1:3]
+        self.input = QComboBox()
+        self.input.setToolTip("The records that this position is made from")
+        self.input.currentIndexChanged.connect(lambda _: self._gather())
+        self.traces = style.plot("", "Position along the line (m)", "Time (s)")
+        self.traces.invertY(True)
+        self.image = ImagePlot(self._stroke)
+        pick = QHBoxLayout()
+        pick.addWidget(QLabel("Input"))
+        pick.addWidget(self.input, 1)
+        pick.addWidget(button("◀", lambda: self._next(-1), tip="Previous record"))
+        pick.addWidget(button("▶", lambda: self._next(1), tip="Next record"))
+        self.line = None, None      # fingerprint and spectra, kept for the midpoint gather
         row = QHBoxLayout()
-        row.addWidget(a)
-        row.addWidget(b)
+        gather_side = QVBoxLayout()
+        gather_side.addLayout(pick)
+        gather_side.addWidget(self.traces, 1)
+        row.addLayout(gather_side, 1)
+        row.addWidget(self.image.w, 1)
 
         self.tools = QButtonGroup(self)
         bar = QHBoxLayout()
@@ -162,13 +176,12 @@ class DispersionPage(QWidget):
         self.tools.button(0).setChecked(True)
         self.tools.idClicked.connect(self._tool)
         bar.addStretch(1)
-        bar.addWidget(button("Restore automatic picks", self._restore, tip="For both methods at this position"))
+        bar.addWidget(button("Restore automatic picks", self._restore, tip="At this position"))
         options = QHBoxLayout()
         self.snap = QCheckBox("Snap to the ridge")
         self.snap.setChecked(True)
-        self.show_other = QCheckBox("Show the other method")
         self.show_sides = QCheckBox("Show forward and reverse")
-        self.show_sides.setToolTip("Common Zone only: solid = shots on the low side, dashed = shots on the high side")
+        self.show_sides.setToolTip("Solid = shots on the low side, dashed = shots on the high side")
         self.smoothing = QComboBox()
         self.smoothing.addItems([n for n, _ in SMOOTHING])
         self.smoothing.setToolTip("Smooths each curve along frequency before the inversion. Picks with a small error keep\n"
@@ -180,14 +193,13 @@ class DispersionPage(QWidget):
         options.addWidget(self.blur)
         options.addWidget(QLabel("Smooth curve"))
         options.addWidget(self.smoothing)
-        for w in (self.snap, self.show_other, self.show_sides):
+        for w in (self.snap, self.show_sides):
             options.addWidget(w)
-        self.show_other.toggled.connect(lambda: self.draw())
         self.show_sides.toggled.connect(lambda: self.draw())
         options.addStretch(1)
 
-        self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(["Position (m)", "Shots", "Pairs", "Methods differ (%)", "Uncertainty (%)",
+        self.table = QTableWidget(0, 6)
+        self.table.setHorizontalHeaderLabels(["Position (m)", "Shots", "Pairs", "Uncertainty (%)",
                                               "Forward/reverse differ (%)", "Edited"])
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -204,7 +216,7 @@ class DispersionPage(QWidget):
         main.addLayout(row, 1)
         main.addWidget(soft("Filled points are the picks used; with smoothing on, the orange line through them goes into the "
                             "inversion. Hollow points are outside the wavelength limits (dashed lines): two receiver "
-                            "spacings and one zone length."))
+                            "spacings, and the zone length or largest pair spacing."))
         main.addWidget(self.table)
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
@@ -216,14 +228,14 @@ class DispersionPage(QWidget):
         state.settings.connect(self._settings)
         state.geometry.connect(self._stale)
         state.images.connect(self._reload)
+        state.method.connect(self._reload)
         state.picks.connect(self._picks)
         state.selected.connect(self._selected)
         self._colours()
         self._reload()
 
     def _colours(self):
-        for q in self.plots.values():
-            q.img.setColorMap(self.map.map())
+        self.image.img.setColorMap(self.map.map())
 
     def _blur(self, on):
         self.state.project.smooth_image = on
@@ -258,8 +270,15 @@ class DispersionPage(QWidget):
             self.blur.setChecked(self.state.project.smooth_image)
             now = self.state.project.invert.curve_smoothing
             self.smoothing.setCurrentIndex(int(np.argmin([abs(v - now) for _, v in SMOOTHING])))
+        zone = self.state.project.method == "zone"
+        self.own[0].setVisible(zone)
+        self.own[1].setVisible(not zone)
+        self.show_sides.setVisible(zone)
+        self.table.setColumnHidden(2, zone)
+        self.table.setColumnHidden(4, not zone)
         self._settings()
         self._fill_table()
+        self._inputs()
         self.draw(rescale=True)
 
     def _fill_table(self):
@@ -267,17 +286,12 @@ class DispersionPage(QWidget):
         with QSignalBlocker(self.table):
             self.table.setRowCount(len(p.positions))
             for i, (pos, t) in enumerate(zip(p.positions, section.checks(p))):
-                z, c = pos.curves.get("zone"), pos.curves.get("cmpcc")
-                cells = [f"{pos.x:g}", str(z.count) if z else "", str(c.count) if c else "",
-                         *("" if np.isnan(v) else f"{v:.1f}" for v in t),
-                         "yes" if any(k.edited for k in pos.curves.values()) else ""]
+                c = pos.curve
+                cells = [f"{pos.x:g}", str(c.shots), str(c.count), *("" if np.isnan(v) else f"{v:.1f}" for v in t),
+                         "yes" if c.edited else ""]
                 for k, v in enumerate(cells):
                     it = QTableWidgetItem(v)
                     it.setTextAlignment(Qt.AlignCenter)
-                    # warn where the methods differ by more than their own uncertainty explains
-                    if k == 3 and np.isfinite(t[0]) and t[0] > 5 and t[0] > t[1]:
-                        it.setText(v + "  ⚠")
-                        it.setToolTip("The methods differ by more than their uncertainty")
                     self.table.setItem(i, k, it)
             if p.positions:
                 self.table.setCurrentCell(self.state.position, 0)
@@ -285,6 +299,7 @@ class DispersionPage(QWidget):
     def _selected(self, i):
         with QSignalBlocker(self.table):
             self.table.setCurrentCell(i, 0)
+        self._inputs()
         self.draw()
 
     def _picks(self, _):
@@ -293,25 +308,77 @@ class DispersionPage(QWidget):
 
     def draw(self, rescale=False):
         p = self.state.project
-        for q in self.plots.values():
-            q.w.setEnabled(bool(p.positions))
+        self.image.w.setEnabled(bool(p.positions))
+        if p.positions:
+            self.image.show(p, p.positions[self.state.position], self.show_sides.isChecked(), rescale)
+        else:
+            self.image.clear(f"{TITLES[p.method]}: no images yet. Press Make images.")
+
+    # ---- input ----
+    def _inputs(self):
+        """List the records behind this position; stay on the same record if it is among them."""
+        p, was = self.state.project, self.input.currentData()
+        with QSignalBlocker(self.input):
+            self.input.clear()
             if p.positions:
-                q.show(p, p.positions[self.state.position], self.show_other.isChecked(), self.show_sides.isChecked(), rescale)
-            else:
-                for i in (q.img, *q.limits, q.err, q.other, q.fwd, q.rev, q.unused, q.used, q.smooth):
-                    i.setVisible(False)
-                q.w.setTitle(TITLES[q.method], color=style.INK, size="10pt")
+                x, made = p.positions[self.state.position].x, ImageSettings(**p.made_with)
+                near = {}
+                for i, s in enumerate(p.shots):
+                    if s.use and s.located and receivers_used(s, x, p.method, made)[0].any():
+                        self.input.addItem(f"{s.name}, source at {s.sx:g} m", i)
+                        near[self.input.count() - 1] = abs(s.sx - x)
+                if p.method == "cmpcc":
+                    self.input.addItem("All records, correlated and stacked (CMP gather)", -1)
+                k = self.input.findData(was) if was is not None else -1
+                self.input.setCurrentIndex(k if k >= 0 else min(near, key=near.get, default=0))
+        self._gather()
+
+    def _next(self, step):
+        self.input.setCurrentIndex(min(max(self.input.currentIndex() + step, 0), self.input.count() - 1))
+
+    def _gather(self):
+        p, i = self.state.project, self.input.currentData()
+        self.traces.clear()
+        if i is None or not p.positions:
+            self.traces.setTitle("Input shot gather", color=style.INK, size="10pt")
+            return
+        x, made = p.positions[self.state.position].x, ImageSettings(**p.made_with)
+        if i < 0:
+            self._midpoint(x, made)
+            return
+        s = p.shots[i]
+        used, pairs = receivers_used(s, x, p.method, made)
+        far = np.abs(s.rx - s.sx)[used].max()
+        gather.draw(self.traces, s, made, min(s.times[-1], 1.3 * far / made.vmin + 0.05), used=used)
+        half = (made.zone_length if p.method == "zone" else made.bin_width) / 2
+        band = pg.LinearRegionItem((x - half, x + half), movable=False, brush=(37, 125, 224, 26), pen=pg.mkPen(None))
+        band.setZValue(-5)
+        self.traces.addItem(band, ignoreBounds=True)
+        what = f"{int(used.sum())} receivers in the zone" if p.method == "zone" else f"{pairs} pairs around the midpoint"
+        self.traces.setTitle(f"Input: {s.name}, {what}", color=style.INK, size="10pt")
+
+    def _midpoint(self, x, made):
+        p = self.state.project
+        now = p.current_images_key(), tuple(p.made_with.values())
+        if self.line[0] != now:
+            self.line = now, lines.build(dataclasses.replace(p, image=made))
+        sp, t, d = imaging.cmp_gather(self.line[1], x, made)
+        gap = float(np.median(np.diff(sp))) if len(sp) > 1 else 1.0
+        self.traces.setLabel("bottom", "Spacing of the pair (m)")
+        gather.wiggles(self.traces, sp, t, gather.scaled(d) * 0.75, gap, style.INK)
+        self.traces.setTitle(f"Input: correlations stacked by spacing, midpoint {x:g} m", color=style.INK, size="10pt")
+        self.traces.setYRange(t[0], t[-1], padding=0.01)
+        self.traces.setXRange(sp[0] - gap, sp[-1] + gap, padding=0.01)
 
     # ---- picking ----
     def _tool(self, k):
-        for q in self.plots.values():
-            q.box.editing = k != 3
+        self.image.box.editing = k != 3
 
-    def _stroke(self, method, a, b, end):
+    def _stroke(self, a, b, end):
         p = self.state.project
-        if not p.positions or method not in p.positions[self.state.position].curves:
+        if not p.positions:
             return
-        c, f, v, tool = p.positions[self.state.position].curves[method], p.freqs, p.vels, self.tools.checkedId()
+        c, f, v, tool = p.positions[self.state.position].curve, p.freqs, p.vels, self.tools.checkedId()
         if tool == 2:
             if end:
                 k = int(np.abs(f - b.x()).argmin())
@@ -340,6 +407,6 @@ class DispersionPage(QWidget):
     def _restore(self):
         p = self.state.project
         if p.positions:
-            for c in p.positions[self.state.position].curves.values():
-                c.pick = c.auto.copy()
+            c = p.positions[self.state.position].curve
+            c.pick = c.auto.copy()
             self.state.picks.emit(self.state.position)

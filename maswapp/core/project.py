@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 import numpy as np
 
-FORMAT = 1
+FORMAT = 2      # 1 held the results of both methods together
 
 
 @dataclass
@@ -79,7 +79,7 @@ class ImageSettings:
             out.append("The lowest frequency must be above 0 and below the highest.")
         if not 0 < self.vmin < self.vmax:
             out.append("The lowest velocity must be above 0 and below the highest.")
-        if self.df <= 0 or self.dv <= 0 or self.step <= 0 or self.zone_length <= 0:
+        if min(self.df, self.dv, self.step, self.zone_length, self.max_spacing) <= 0:
             out.append("Steps and lengths must be above 0.")
         elif (self.fmax - self.fmin) / self.df < 8:
             out.append("The frequency band needs at least 8 steps.")
@@ -117,6 +117,9 @@ class InvertSettings:
 
 METHODS = ("zone", "cmpcc")
 TITLES = {"zone": "Common Zone", "cmpcc": "CMPCC"}
+LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing"}
+# settings of one method, which the other ignores
+OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing")}
 
 
 @dataclass
@@ -150,23 +153,44 @@ class Profile:
 @dataclass
 class Position:
     x: float
-    curves: dict = field(default_factory=dict)      # method -> Curve
-    profiles: dict = field(default_factory=dict)    # method -> Profile
+    curve: Curve
+    profile: Profile = None
+    use: bool = True            # part of the 2D section
+
+
+@dataclass
+class Results:
+    """Everything calculated with one method."""
+    positions: list = field(default_factory=list)
+    freqs: np.ndarray = None
+    vels: np.ndarray = None
+    images_key: str = ""        # fingerprint of geometry, edits and settings behind the images
+    made_with: dict = field(default_factory=dict)   # ImageSettings behind the images
+    spacing: float = 0.0        # receiver spacing behind the images
 
 
 @dataclass
 class Project:
+    """`method` is the one in use; the other keeps its own results until it is chosen again."""
     shots: list = field(default_factory=list)
     image: ImageSettings = field(default_factory=ImageSettings)
     invert: InvertSettings = field(default_factory=InvertSettings)
-    freqs: np.ndarray = None
-    vels: np.ndarray = None
-    positions: list = field(default_factory=list)
-    images_key: str = ""        # fingerprint of geometry, edits and settings behind the images
-    made_with: dict = field(default_factory=dict)   # ImageSettings behind the images
-    spacing: float = 0.0        # receiver spacing behind the images
+    method: str = "zone"
+    results: dict = field(default_factory=lambda: {m: Results() for m in METHODS})
     smooth_image: bool = False  # show, snap to and track on a smoothed image
     path: str = ""
+
+    # results of the method in use
+    positions = property(lambda self: self.results[self.method].positions)
+    freqs = property(lambda self: self.results[self.method].freqs)
+    vels = property(lambda self: self.results[self.method].vels)
+    made_with = property(lambda self: self.results[self.method].made_with)
+    spacing = property(lambda self: self.results[self.method].spacing)
+
+    @property
+    def length(self):
+        """Longest wavelength allowed: the length of ground one result is made from."""
+        return self.made_with[LENGTH[self.method]]
 
     # ---- geometry ----
     def active(self):
@@ -185,7 +209,9 @@ class Project:
 
     # ---- fingerprints ----
     def current_images_key(self):
-        h = hashlib.sha256(json.dumps(asdict(self.image), sort_keys=True).encode())
+        other = OWN["cmpcc" if self.method == "zone" else "zone"]
+        used = {k: v for k, v in asdict(self.image).items() if k not in other}
+        h = hashlib.sha256(json.dumps([self.method, used], sort_keys=True).encode())
         for s in self.active():
             h.update(s.name.encode())
             h.update(np.array([s.sx, s.dt, s.t0]).tobytes())
@@ -195,33 +221,38 @@ class Project:
 
     @property
     def images_stale(self):
-        return bool(self.positions) and self.images_key != self.current_images_key()
+        return bool(self.positions) and self.results[self.method].images_key != self.current_images_key()
 
     # ---- file ----
     def save(self, path):
         """Write everything to one file; an existing file is replaced only once that worked."""
-        arrays, meta = {}, dict(format=FORMAT, image=asdict(self.image), invert=asdict(self.invert),
-                                images_key=self.images_key, made_with=self.made_with,
-                                spacing=self.spacing, smooth_image=self.smooth_image, shots=[], positions=[])
+        arrays, meta = {}, dict(format=FORMAT, image=asdict(self.image), invert=asdict(self.invert), method=self.method,
+                                smooth_image=self.smooth_image, shots=[], results={})
         for i, s in enumerate(self.shots):
             meta["shots"].append(dict(name=s.name, dt=s.dt, t0=s.t0, use=s.use,
                                       sx=None if np.isnan(s.sx) else s.sx, sz=s.sz))
             for k in ("data", "rx", "rz", "dead", "flip"):
                 arrays[f"s{i}.{k}"] = getattr(s, k)
-        if self.freqs is not None:
-            arrays.update(freqs=self.freqs, vels=self.vels)
-        for i, p in enumerate(self.positions):
-            row = dict(x=p.x, curves={}, profiles={})
-            for group, cls in (("curves", Curve), ("profiles", Profile)):
-                for m, obj in getattr(p, group).items():
-                    row[group][m] = {}
-                    for f in fields(cls):
+        for m, r in self.results.items():
+            if not r.positions:
+                continue
+            arrays.update({f"{m}.freqs": r.freqs, f"{m}.vels": r.vels})
+            rows = []
+            for i, p in enumerate(r.positions):
+                row = dict(x=p.x, use=p.use)
+                for part in ("curve", "profile"):
+                    obj = getattr(p, part)
+                    if obj is None:
+                        continue
+                    row[part] = {}
+                    for f in fields(obj):
                         v = getattr(obj, f.name)
                         if isinstance(v, np.ndarray):
-                            arrays[f"p{i}.{group}.{m}.{f.name}"] = v.astype(np.float32) if f.name == "image" else v
+                            arrays[f"{m}.{i}.{part}.{f.name}"] = v.astype(np.float32) if f.name == "image" else v
                         else:
-                            row[group][m][f.name] = v
-            meta["positions"].append(row)
+                            row[part][f.name] = v
+                rows.append(row)
+            meta["results"][m] = dict(images_key=r.images_key, made_with=r.made_with, spacing=r.spacing, positions=rows)
         tmp = f"{path}.part"
         with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
             z.writestr("project.json", json.dumps(meta, indent=1))
@@ -243,21 +274,44 @@ class Project:
             raise ValueError(f"{os.path.basename(str(path))} is not a SWDash project") from e
         if meta.get("format", 0) > FORMAT:
             raise ValueError("This project was saved by a newer version of the app")
-        p = cls(image=ImageSettings(**meta["image"]), invert=InvertSettings(**meta["invert"]),
-                images_key=meta["images_key"], made_with=meta["made_with"],
-                spacing=meta["spacing"], path=str(path), smooth_image=meta.get("smooth_image", False),
-                freqs=arrays.get("freqs"), vels=arrays.get("vels"))
+        p = cls(image=ImageSettings(**meta["image"]), invert=InvertSettings(**meta["invert"]), path=str(path),
+                method=meta.get("method", "zone"), smooth_image=meta.get("smooth_image", False))
         for i, m in enumerate(meta["shots"]):
             sx = np.nan if m["sx"] is None else m["sx"]
             p.shots.append(Shot(m["name"], arrays[f"s{i}.data"], m["dt"], m["t0"], arrays[f"s{i}.rx"],
                                 arrays[f"s{i}.rz"], sx, m["sz"], arrays[f"s{i}.dead"],
                                 arrays[f"s{i}.flip"], m["use"]))
-        for i, row in enumerate(meta["positions"]):
-            pos = Position(row["x"])
-            for group, kind in (("curves", Curve), ("profiles", Profile)):
-                for m, vals in row[group].items():
-                    pre = f"p{i}.{group}.{m}."
-                    vals = {**vals, **{k[len(pre):]: a for k, a in arrays.items() if k.startswith(pre)}}
-                    getattr(pos, group)[m] = kind(**vals)
-            p.positions.append(pos)
+        if meta["format"] == 1:
+            meta["results"], arrays = _split(meta, arrays)
+        for m, r in meta["results"].items():
+            got = Results([], arrays[f"{m}.freqs"], arrays[f"{m}.vels"], r["images_key"], r["made_with"], r["spacing"])
+            for i, row in enumerate(r["positions"]):
+                part = {}
+                for name, kind in (("curve", Curve), ("profile", Profile)):
+                    if name in row:
+                        pre = f"{m}.{i}.{name}."
+                        part[name] = kind(**row[name], **{k[len(pre):]: a for k, a in arrays.items() if k.startswith(pre)})
+                got.positions.append(Position(row["x"], use=row["use"], **part))
+            p.results[m] = got
         return p
+
+
+def _split(meta, arrays):
+    """Results of a format 1 file, which held both methods at each position, one method at a time."""
+    results, out = {}, {}
+    for m in METHODS:
+        rows = []
+        for i, old in enumerate(meta["positions"]):
+            if m not in old["curves"]:
+                continue
+            row = dict(x=old["x"], use=True)
+            for name, group in (("curve", "curves"), ("profile", "profiles")):
+                if m in old[group]:
+                    row[name] = old[group][m]
+                    pre = f"p{i}.{group}.{m}."
+                    out.update({f"{m}.{len(rows)}.{name}.{k[len(pre):]}": a for k, a in arrays.items() if k.startswith(pre)})
+            rows.append(row)
+        if rows:
+            out.update({f"{m}.freqs": arrays["freqs"], f"{m}.vels": arrays["vels"]})
+            results[m] = dict(images_key=meta["images_key"], made_with=meta["made_with"], spacing=meta["spacing"], positions=rows)
+    return results, out

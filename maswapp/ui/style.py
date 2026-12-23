@@ -5,7 +5,8 @@ from PySide6.QtGui import QColor, QPalette
 
 INK, SOFT, GRID, BG, PANEL = "#191919", "#666666", "#e7e7e7", "#ffffff", "#f6f6f6"
 BLUE, ORANGE, AQUA, RED = "#257de0", "#f47230", "#00b894", "#dc3c3d"
-METHOD = {"zone": BLUE, "cmpcc": ORANGE}
+# fixed order, chosen so that neighbours stay apart for colour-blind readers
+SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 RAMP = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e"]
 VS = pg.ColorMap(np.linspace(0, 1, len(RAMP)), [QColor(c) for c in RAMP])
 IMAGE = pg.ColorMap(np.linspace(0, 1, 6), [QColor(c) for c in ("#ffffff", "#e6effa", "#b6d5f8", "#6aabf1", "#1b64be", "#0b2f63")])
