@@ -13,6 +13,9 @@ from PySide6.QtWidgets import QApplication
 
 from maswapp.ui import style
 from maswapp.ui.main import MainWindow
+from PySide6.QtCore import QSettings
+
+QSettings.setDefaultFormat(QSettings.IniFormat)     # keep the tests away from the real choices
 
 
 @pytest.fixture(scope="module")
@@ -82,6 +85,24 @@ def test_pick_erase_track_restore(win):
     page.snap.setChecked(True)
 
 
+def test_smoothing_controls(win):
+    page, p = win.dispersion_page, win.state.project
+    win.state.select(0)
+    c = p.positions[0].curves["cmpcc"]
+    raw = c.pick.copy()
+    page.smoothing.setCurrentText("Strong")
+    assert p.invert.curve_smoothing == 1.0 and np.array_equal(c.pick, raw, equal_nan=True)
+    line = page.plots["cmpcc"].smooth
+    assert line.isVisible() and not np.allclose(line.yData, raw, equal_nan=True)
+    page.smoothing.setCurrentText("Off")
+    assert not line.isVisible()
+    before = page.plots["zone"].img.image.copy()
+    page.blur.setChecked(True)
+    assert not np.array_equal(before, page.plots["zone"].img.image)
+    page.blur.setChecked(False)
+    page.smoothing.setCurrentText("Light")
+
+
 def test_click_kills_trace(win):
     win.tabs.setCurrentWidget(win.records_page)
     win.state.select_shot(4)
@@ -141,3 +162,10 @@ def test_new_project_is_empty(win):
         win.tabs.setCurrentIndex(i)
         pump()
     assert win.geometry_page.empty.isVisibleTo(win.geometry_page) and not win.section_page.all.isEnabled()
+
+
+def test_colour_maps():
+    from maswapp.ui import style as s
+    for name in s.MAPS:
+        a, b = (s.colour_map(name, s.VS, f).getLookupTable(nPts=5, alpha=False) for f in (False, True))
+        assert np.abs(a[::-1].astype(int) - b.astype(int)).max() <= 2

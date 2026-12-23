@@ -3,7 +3,7 @@ import copy
 import numpy as np
 import pytest
 
-from maswapp.core import geometry, imaging, importers, inversion, line, methods as m, section, synth, tasks
+from maswapp.core import geometry, imaging, importers, line, methods as m, section, synth, tasks
 from maswapp.core.demo import demo_project
 from maswapp.core.project import Project, Shot
 
@@ -165,10 +165,10 @@ def test_whole_chain_and_file(tmp_path):
     f = str(tmp_path / "line.swd")
     p.save(f)
     r = Project.load(f)
-    assert not r.images_stale and not section.stale(r, r.positions[0], "zone")
+    assert not r.images_stale and not section.stale(r)
     assert np.array_equal(r.positions[0].curves["cmpcc"].pick, q.curves["cmpcc"].pick)
     r.positions[0].curves["zone"].pick[20] += 9
-    assert section.stale(r, r.positions[0], "zone") and r.positions[0].curves["zone"].edited
+    assert section.stale(r) == {(0, "zone")} and r.positions[0].curves["zone"].edited
     r.shots[0].dead[3] = True
     assert r.images_stale
     names = section.export(r, str(tmp_path / "out"))
@@ -188,3 +188,45 @@ def test_mean_vs():
     assert np.isclose(section.mean_vs(q, 30.0)[0], 30 / (10 / 200 + 20 / 400))
     q.zmax = 20
     assert section.mean_vs(q, 30.0) is None
+
+
+def test_curve_smoothing():
+    """Less noise, no visible bias, uncertain picks follow the others, gaps stay gaps."""
+    from maswapp.core.smooth import smooth_curve
+    f = np.arange(12.0, 61.0)
+    true = synth.curve(synth.LEFT, f)
+    noisy = true * (1 + 0.02 * np.random.default_rng(0).standard_normal(len(f)))
+    s = smooth_curve(f, noisy, 0.02 * true, 0.5)
+    assert np.std(s / true) < 0.7 * np.std(noisy / true)
+    assert np.allclose(smooth_curve(f, true, 0.02 * true, 0.5), true, rtol=0.005)
+    odd, error = true.copy(), 0.02 * true
+    odd[20], error[20], odd[30] = 1.5 * true[20], 0.5 * true[20], np.nan
+    s = smooth_curve(f, odd, error, 0.5)
+    assert abs(s[20] / true[20] - 1) < 0.02 and np.isnan(s[30])
+    assert np.array_equal(smooth_curve(f, noisy, error, 0), noisy)
+
+
+def test_interpolated_section():
+    """Passes through the profiles, follows the depth limit, and leaves gaps blank."""
+    from maswapp.core.project import Position, Profile
+    z = np.arange(0.25, 12, 0.5)
+    p = Project(made_with=dict(step=4.0))
+    for i, v in enumerate((200.0, 300.0, 300.0, 400.0)):
+        q = Position(4.0 * i)
+        if i != 2:
+            q.profiles["zone"] = Profile(z, np.tile(v + 5 * z, (3, 1)), np.empty((0, 0)), 0.5, "", 10.0 if i else 6.0)
+        p.positions.append(q)
+    x, d, vs, spread = section.between(p, "zone")
+    at = lambda a, b: vs[np.abs(d - b).argmin(), np.abs(x - a).argmin()]
+    assert abs(at(0, 3) - 215) < 9 and abs(at(2, 3) - 265) < 9 and abs(at(4, 3) - 315) < 9
+    assert np.isnan(at(0, 8)) and np.isfinite(at(4, 8)) and np.isnan(at(8, 3)) and abs(at(12, 3) - 415) < 9
+    p.positions = p.positions[:1]
+    assert np.isfinite(section.between(p, "zone")[2]).any()
+
+
+def test_smooth_image_keeps_ridge(base):
+    from maswapp.core.smooth import smooth_image
+    f, c = curves(base)
+    s = smooth_image(c["zone"].image, f, V)
+    assert np.allclose(s.max(axis=0), 1)
+    assert np.allclose(m.pick(s, f, V), c["zone"].pick, rtol=0.03)

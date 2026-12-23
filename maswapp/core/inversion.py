@@ -2,15 +2,17 @@
 
 An engine takes (freqs, c, error, depth, settings) in Hz, m/s and m, and returns
 (z, vs, curves, misfit): depths (nz,), accepted profiles (models, nz), their calculated
-curves (models, nf) and the best misfit. Add a new engine to ENGINES.
+curves (models, nf), best first, and the best misfit. Add a new engine to ENGINES.
 """
 import contextlib
 import hashlib
 import io
+from dataclasses import astuple
 
 import numpy as np
 
 from .project import Profile
+from .smooth import smooth_curve
 
 
 def evodcinv_engine(freqs, c, error, depth, s):
@@ -71,35 +73,51 @@ def evodcinv_engine(freqs, c, error, depth, s):
 ENGINES = {"evodcinv": evodcinv_engine}
 
 
-def inputs(project, pos, method):
-    """Picks that go into the inversion: (mask, error, depth), after the wavelength limits."""
+def curve(project, pos, method):
+    """The curve to invert: picks inside the wavelength limits, smoothed as set. NaN elsewhere."""
     from .imaging import reliable
-    c, length = pos.curves[method], project.made_with["zone_length"]
-    ok = reliable(project.freqs, c.pick, project.spacing, length)
-    error = np.maximum(np.nan_to_num(c.sd), project.invert.min_error / 100 * np.nan_to_num(c.pick))
-    return ok, error, project.invert.depth or length / 2
+    c = pos.curves[method]
+    ok = reliable(project.freqs, c.pick, project.spacing, project.made_with["zone_length"])
+    return smooth_curve(project.freqs, np.where(ok, c.pick, np.nan), errors(project, c), project.invert.curve_smoothing)
 
 
-def key(project, pos, method):
-    """Fingerprint of everything one inversion depends on."""
-    from dataclasses import astuple
-    ok, error, depth = inputs(project, pos, method)
-    h = hashlib.sha256(repr((astuple(project.invert), depth)).encode())
-    for a in (project.freqs[ok], pos.curves[method].pick[ok], error[ok]):
-        h.update(a.tobytes())
+def errors(project, c):
+    return np.maximum(np.nan_to_num(c.sd), project.invert.min_error / 100 * np.nan_to_num(c.pick))
+
+
+def inputs(project, pos, method):
+    """What goes into the inversion: (velocities, mask, error, depth)."""
+    v = curve(project, pos, method)
+    depth = project.invert.depth or project.made_with["zone_length"] / 2
+    return v, np.isfinite(v), errors(project, pos.curves[method]), depth
+
+
+def _hash(*parts):
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(p.tobytes() if isinstance(p, np.ndarray) else repr(p).encode())
     return h.hexdigest()
 
 
-def job(project, pos, method):
-    """Arguments of run(), or None where there are too few usable picks."""
-    ok, error, depth = inputs(project, pos, method)
-    if ok.sum() < 8:
-        return None
-    return project.freqs, pos.curves[method].pick, error, ok, depth, project.invert, key(project, pos, method)
+def keys(project):
+    """Fingerprint of everything each inversion depends on: {(position, method): text}."""
+    s, out = astuple(project.invert), {}
+    for i, pos in enumerate(project.positions):
+        for m in pos.curves:
+            v, ok, error, depth = inputs(project, pos, m)
+            out[i, m] = _hash(s, depth, project.freqs[ok], v[ok], error[ok])
+    return out
 
 
-def run(freqs, c, error, ok, depth, settings, fingerprint):
-    z, vs, curves, misfit = ENGINES[settings.engine](freqs[ok], c[ok], error[ok], depth, settings)
+def usable(project, method):
+    """Positions with enough picks to invert."""
+    return [i for i, p in enumerate(project.positions) if method in p.curves and inputs(project, p, method)[1].sum() >= 8]
+
+
+def run(freqs, inp, settings, key):
+    """One position with an engine from ENGINES."""
+    v, ok, error, depth = inp
+    z, vs, curves, misfit = ENGINES[settings.engine](freqs[ok], v[ok], error[ok], depth, settings)
     fit = np.full((len(curves), len(freqs)), np.nan)
     fit[:, ok] = curves
-    return Profile(z, vs, fit, misfit, fingerprint, float((c[ok] / freqs[ok]).max() / 2))
+    return Profile(z, vs, fit, misfit, key, float((v[ok] / freqs[ok]).max() / 2))

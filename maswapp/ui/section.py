@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QCheckBox, QGroupBox, QHBoxLayout, QSplitter, QVBo
 from ..core import inversion, section
 from ..core.project import METHODS, TITLES
 from . import style
-from .common import Form, button, notice, number, side_panel, soft
+from .common import Form, MapChoice, button, notice, number, side_panel, soft
 
 ROWS = [
     ("layers", "Layers", "", 2, 12, 1, 0, "Including the half-space below"),
@@ -31,9 +31,9 @@ class Cells(pg.GraphicsObject):
         super().__init__()
         self.pic, self.rect = QPicture(), QRectF()
 
-    def set(self, x, width, top, dz, vs, fade, levels, sign):
+    def set(self, x, width, top, dz, vs, fade, levels, sign, colours):
         self.prepareGeometryChange()
-        self.pic, lut = QPicture(), style.VS.getLookupTable(nPts=256)
+        self.pic, lut = QPicture(), colours.getLookupTable(nPts=256)
         q = QPainter(self.pic)
         q.setPen(Qt.NoPen)
         lo, hi = levels
@@ -77,6 +77,12 @@ class SectionPage(QWidget):
         view = QGroupBox("Section display")
         v = QVBoxLayout(view)
         v.setContentsMargins(0, 0, 0, 0)
+        self.map = MapChoice("section", style.VS)
+        self.map.changed.connect(lambda: self.draw())
+        v.addWidget(self.map)
+        self.blend = QCheckBox("Interpolate between profiles")
+        self.blend.setToolTip("Display only. The profiles and the exported tables stay as calculated.")
+        self.blend.setChecked(True)
         self.fade = QCheckBox("Fade where uncertain")
         self.fade.setChecked(True)
         self.auto = QCheckBox("Automatic colour range")
@@ -86,7 +92,7 @@ class SectionPage(QWidget):
         r.addWidget(self.lo)
         r.addWidget(self.hi)
         self.elev = QCheckBox("Draw below the ground elevation")
-        for w in (self.fade, self.auto):
+        for w in (self.blend, self.fade, self.auto):
             v.addWidget(w)
             w.toggled.connect(lambda: self.draw())
         v.addLayout(r)
@@ -99,12 +105,15 @@ class SectionPage(QWidget):
         self.stale = notice()
 
         self.area = pg.GraphicsLayoutWidget()
-        self.sec, self.cells, self.marks = {}, {}, []
+        self.sec, self.cells, self.dots, self.marks = {}, {}, {}, []
         for row, m in enumerate(METHODS):
             a = self.area.addPlot(row=row, col=0)
             a.setTitle(TITLES[m], color=style.INK, size="10pt")
             self.sec[m], self.cells[m] = a, Cells()
             a.addItem(self.cells[m])
+            self.dots[m] = pg.ScatterPlotItem(symbol="t", size=8, pen=pg.mkPen("w"), brush=style.INK)
+            self.dots[m].setZValue(5)
+            a.addItem(self.dots[m])
         self.check = self.area.addPlot(row=2, col=0)
         # the key sits in the title, where it cannot cover a line
         self.check.setTitle("Checks on the picks: " + ", ".join(
@@ -136,7 +145,7 @@ class SectionPage(QWidget):
 
         self.prof = style.plot("Vs profile", "Vs (m/s)", "Depth (m)")
         self.prof.invertY(True)
-        self.fit = style.plot("Fit to the picks", "Frequency (Hz)", "Phase velocity (m/s)")
+        self.fit = style.plot("Fit to the curves", "Frequency (Hz)", "Phase velocity (m/s)")
         for w in (self.prof, self.fit):
             w.addLegend(offset=(-8, 8), labelTextColor=style.INK, brush=(255, 255, 255, 200))
         self.facts = soft("")
@@ -190,7 +199,7 @@ class SectionPage(QWidget):
 
     def _stale(self):
         p = self.state.project
-        bad, old = p.invert.problems(), sum(section.stale(p, q, m) for q in p.positions for m in METHODS)
+        bad, old = p.invert.problems(), len(section.stale(p))
         text = " ".join(bad)
         if not bad and p.images_stale:
             text = "The geometry or image settings changed after the images were made. Make the images again, then invert."
@@ -225,14 +234,23 @@ class SectionPage(QWidget):
                 with QSignalBlocker(w):
                     w.setValue(int(v))
         levels = (self.lo.value(), max(self.hi.value(), self.lo.value() + 1))
+        colours = self.map.map()
+        self.bar.setColorMap(colours)
         self.bar.setLevels(levels)
         up = self.elev.isChecked()
         for m in METHODS:
             x, z, vs, spread = g[m]
             width = p.made_with.get("step", 1.0)
-            fade = 1 - 0.85 * np.clip(np.nan_to_num(spread) / 30, 0, 1) if self.fade.isChecked() else np.ones_like(vs)
             top = self._ground(x) if up else np.zeros(len(x))
-            self.cells[m].set(x, width, top, 0.5, vs, fade, levels, -1 if up else 1)
+            cx, cv, cs, cw, cd = x, vs, spread, width, 0.5
+            if self.blend.isChecked():
+                cx, cz, cv, cs = section.between(p, m)
+                if len(cx) > 1:
+                    cw, cd = cx[1] - cx[0], cz[1] - cz[0]
+            fade = 1 - 0.85 * np.clip(np.nan_to_num(cs) / 30, 0, 1) if self.fade.isChecked() else np.ones_like(cv)
+            self.cells[m].set(cx, cw, self._ground(cx) if up else np.zeros(len(cx)), cd, cv, fade, levels, -1 if up else 1, colours)
+            real = np.array([m in q.profiles for q in p.positions], bool)
+            self.dots[m].setData(x[real], top[real])
             a = self.sec[m]
             a.invertY(not up)
             a.setLabel("left", "Elevation (m)" if up else "Depth (m)")
@@ -271,9 +289,9 @@ class SectionPage(QWidget):
             faint = QColor(col)
             faint.setAlpha(45)
             if c is not None:
-                ok, error, _ = inversion.inputs(p, q, m)
-                self.fit.addItem(pg.ErrorBarItem(x=p.freqs[ok], y=c.pick[ok], height=2 * error[ok], beam=0, pen=pg.mkPen(faint, width=3)))
-                self.fit.plot(p.freqs[ok], c.pick[ok], pen=None, symbol="o", symbolSize=5, symbolBrush=col, symbolPen=None)
+                v_in, ok, error, _ = inversion.inputs(p, q, m)
+                self.fit.addItem(pg.ErrorBarItem(x=p.freqs[ok], y=v_in[ok], height=2 * error[ok], beam=0, pen=pg.mkPen(faint, width=3)))
+                self.fit.plot(p.freqs[ok], v_in[ok], pen=None, symbol="o", symbolSize=5, symbolBrush=col, symbolPen=None)
             if r is None:
                 continue
             lo, mid, hi = np.percentile(r.vs, [16, 50, 84], axis=0)

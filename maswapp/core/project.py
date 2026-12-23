@@ -95,6 +95,7 @@ class ImageSettings:
 @dataclass
 class InvertSettings:
     engine: str = "evodcinv"
+    curve_smoothing: float = 0.5    # octaves of frequency; 0 = invert the picks as they are
     layers: int = 4
     depth: float = 0.0          # m, 0 = half the zone length
     vs_min: float = 80.0
@@ -140,7 +141,7 @@ class Profile:
     """Accepted Vs models of one method at one position."""
     z: np.ndarray               # depths, m
     vs: np.ndarray              # (models, depths) m/s
-    fit: np.ndarray             # (models, frequencies) calculated curves; NaN outside the band
+    fit: np.ndarray             # (models, frequencies) calculated curves, best first; NaN outside the band
     misfit: float
     key: str                    # fingerprint of the inputs, to notice later changes
     zmax: float                 # half the longest wavelength used, m
@@ -164,6 +165,7 @@ class Project:
     images_key: str = ""        # fingerprint of geometry, edits and settings behind the images
     made_with: dict = field(default_factory=dict)   # ImageSettings behind the images
     spacing: float = 0.0        # receiver spacing behind the images
+    smooth_image: bool = False  # show, snap to and track on a smoothed image
     path: str = ""
 
     # ---- geometry ----
@@ -200,7 +202,7 @@ class Project:
         """Write everything to one file; an existing file is replaced only once that worked."""
         arrays, meta = {}, dict(format=FORMAT, image=asdict(self.image), invert=asdict(self.invert),
                                 images_key=self.images_key, made_with=self.made_with,
-                                spacing=self.spacing, shots=[], positions=[])
+                                spacing=self.spacing, smooth_image=self.smooth_image, shots=[], positions=[])
         for i, s in enumerate(self.shots):
             meta["shots"].append(dict(name=s.name, dt=s.dt, t0=s.t0, use=s.use,
                                       sx=None if np.isnan(s.sx) else s.sx, sz=s.sz))
@@ -243,7 +245,7 @@ class Project:
             raise ValueError("This project was saved by a newer version of the app")
         p = cls(image=ImageSettings(**meta["image"]), invert=InvertSettings(**meta["invert"]),
                 images_key=meta["images_key"], made_with=meta["made_with"],
-                spacing=meta["spacing"], path=str(path),
+                spacing=meta["spacing"], path=str(path), smooth_image=meta.get("smooth_image", False),
                 freqs=arrays.get("freqs"), vels=arrays.get("vels"))
         for i, m in enumerate(meta["shots"]):
             sx = np.nan if m["sx"] is None else m["sx"]

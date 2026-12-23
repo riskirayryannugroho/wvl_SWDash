@@ -80,17 +80,12 @@ def make_profiles(project, only=None, progress=lambda a, b: None, cancelled=lamb
     bad = project.invert.problems()
     if bad:
         raise ValueError(" ".join(bad))
-    where, jobs = [], []
-    for i, pos in enumerate(project.positions):
-        for m in METHODS:
-            if m in pos.curves and (only is None or i in only):
-                j = inversion.job(project, pos, m)
-                if j:
-                    where.append((i, m))
-                    jobs.append(j)
-    if not jobs:
+    s, keys, pos = project.invert, inversion.keys(project), project.positions
+    where = [(i, m) for m in METHODS for i in inversion.usable(project, m) if only is None or i in only]
+    if not where:
         raise ValueError("No curve has the 8 usable picks an inversion needs.")
-    out = _run(_pool(len(jobs)), _invert, jobs, progress, cancelled)
+    inp = {w: inversion.inputs(project, pos[w[0]], w[1]) for w in where}
+    out = _run(_pool(len(where)), _invert, [(project.freqs, inp[w], s, keys[w]) for w in where], progress, cancelled)
     return None if out is None else dict(zip(where, out))
 
 

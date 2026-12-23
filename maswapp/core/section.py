@@ -33,12 +33,41 @@ def grid(project, method):
     return x, z, vs, spread
 
 
+def between(project, method, across=8, down=4):
+    """The section interpolated linearly between the profiles, for display only.
+    Returns x, z (cell centres), Vs and spread like grid(). Gaps left by missing profiles stay blank."""
+    got = [(p.x, p.profiles[method]) for p in project.positions if method in p.profiles]
+    if not got:
+        return np.array([]), np.array([]), np.empty((0, 0)), np.empty((0, 0))
+    step = project.made_with["step"]
+    at, q0 = np.array([g[0] for g in got]), got[0][1].z
+    zs = min((q.z for _, q in got), key=len)        # equal unless single positions used another depth
+    pct = np.array([np.percentile(q.vs[:, :len(zs)], [50, 16, 84], axis=0) for _, q in got])
+    limit = np.array([q.zmax for _, q in got])
+    x = np.arange(at[0] - step / 2, at[-1] + step / 2 - 1e-9, step / across) + step / across / 2
+    dz = q0[1] - q0[0]
+    z = np.arange(0, zs[-1] + dz / 2 - 1e-9, dz / down) + dz / down / 2
+    j = np.searchsorted(at, x).clip(1, max(len(at) - 1, 1))
+    if len(at) == 1:
+        left = right = np.zeros(len(x), int)
+        w = np.zeros(len(x))
+    else:
+        left, right = j - 1, j
+        w = ((x - at[left]) / (at[right] - at[left])).clip(0, 1)
+    fine = np.array([[np.interp(z, zs, a) for a in p] for p in pct])       # (profiles, 3, z)
+    v = (fine[left] * (1 - w)[:, None, None] + fine[right] * w[:, None, None]).transpose(1, 2, 0)
+    deep = limit[left] * (1 - w) + limit[right] * w
+    show = z[:, None] <= deep
+    show &= np.abs(x[:, None] - at).min(axis=1) <= 0.76 * step
+    return x, z, np.where(show, v[0], np.nan), np.where(show, 50 * (v[2] - v[1]) / v[0], np.nan)
+
+
 def checks(project):
     """Per position, in % of phase velocity: disagreement of the methods, their combined
     uncertainty, and the forward-reverse difference of Common Zone."""
     out = np.full((len(project.positions), 3), np.nan)
     for i, p in enumerate(project.positions):
-        ok = {m: inversion.inputs(project, p, m)[0] for m in p.curves}
+        ok = {m: inversion.inputs(project, p, m)[1] for m in p.curves}
         if len(ok) == 2:
             a, b = p.curves["zone"], p.curves["cmpcc"]
             both = ok["zone"] & ok["cmpcc"]
@@ -62,9 +91,10 @@ def mean_vs(profile, depth):
     return np.median(v), *np.percentile(v, [16, 84])
 
 
-def stale(project, pos, method):
-    q = pos.profiles.get(method)
-    return q is not None and (method not in pos.curves or q.key != inversion.key(project, pos, method))
+def stale(project):
+    """(position, method) of every profile whose picks or settings changed since."""
+    keys = inversion.keys(project)
+    return {(i, m) for i, p in enumerate(project.positions) for m, q in p.profiles.items() if q.key != keys.get((i, m))}
 
 
 def export(project, folder):
@@ -80,14 +110,14 @@ def export(project, folder):
         return name
 
     curves, profiles, summary = [], [], []
-    trust = checks(project)
-    for p, t in zip(project.positions, trust):
+    trust, old = checks(project), stale(project)
+    for i, (p, t) in enumerate(zip(project.positions, trust)):
         row = [p.x, *(round(float(v), 2) for v in t)]
         for m in METHODS:
             c, q = p.curves.get(m), p.profiles.get(m)
             if c is not None:
-                ok = inversion.inputs(project, p, m)[0]
-                curves += [[p.x, TITLES[m], float(f[k]), round(float(c.pick[k]), 2), round(float(c.sd[k]), 2),
+                v, ok = inversion.inputs(project, p, m)[:2]
+                curves += [[p.x, TITLES[m], float(f[k]), round(float(c.pick[k]), 2), round(float(v[k]), 2), round(float(c.sd[k]), 2),
                             "yes" if ok[k] else "no", "yes" if c.pick[k] != c.auto[k] else "no"]
                            for k in range(len(f)) if np.isfinite(c.pick[k])]
             if q is not None:
@@ -97,10 +127,10 @@ def export(project, folder):
             v30 = mean_vs(q, 30.0) if q else None
             row += [c.shots if c else 0, round(q.misfit, 2) if q else np.nan, len(q.vs) if q else 0,
                     round(q.zmax, 1) if q else np.nan, round(float(v30[0]), 1) if v30 else np.nan,
-                    ("yes" if stale(project, p, m) else "no") if q else ""]
+                    ("yes" if (i, m) in old else "no") if q else ""]
         summary.append(row)
     names = [
-        write("dispersion_curves.csv", ["x_m", "method", "frequency_hz", "phase_velocity_m_s", "sd_m_s",
+        write("dispersion_curves.csv", ["x_m", "method", "frequency_hz", "picked_m_s", "inverted_m_s", "sd_m_s",
                                         "used_in_inversion", "picked_by_hand"], curves),
         write("vs_profiles.csv", ["x_m", "method", "depth_m", "vs_median_m_s", "vs_p16_m_s", "vs_p84_m_s",
                                   "above_depth_limit"], profiles),
@@ -111,6 +141,7 @@ def export(project, folder):
     with open(os.path.join(folder, "settings.json"), "w", encoding="utf-8") as h:
         json.dump(dict(app_version=__version__, images_made_with=project.made_with,
                        images_out_of_date=project.images_stale, inversion=asdict(project.invert),
+                       picked_on_smoothed_image=project.smooth_image,
                        shots=[dict(name=s.name, source_m=None if np.isnan(s.sx) else s.sx, used=s.use,
                                    receivers_m=[None if np.isnan(v) else v for v in s.rx.tolist()],
                                    dead_channels=(np.flatnonzero(s.dead) + 1).tolist(),

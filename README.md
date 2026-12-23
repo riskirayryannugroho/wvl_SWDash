@@ -17,7 +17,7 @@ The first start downloads the libraries and needs an internet connection. To lea
 
 1. **Geometry.** Import SEG-2, SEG-Y or SU files. Positions come from the headers, or are typed, pasted or filled evenly, including roll-along. The page shows the line map, the coverage and any position that disagrees with the arrivals.
 2. **Shot gathers.** Click traces to mark them dead or reverse them, find bad traces, stack repeats, and mute outside the surface-wave cone.
-3. **Dispersion.** Make both images at every position. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
+3. **Dispersion.** Make both images at every position. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
 4. **Vs section.** Invert, compare the two sections, and export.
 
 **Export results** writes `dispersion_curves.csv`, `vs_profiles.csv`, `positions.csv`, `settings.json` and `section.png`. A project is one `.swd` file that holds the records, edits, settings and results.
@@ -27,6 +27,9 @@ The first start downloads the libraries and needs an internet connection. To lea
 | Shown | Meaning |
 | --- | --- |
 | Uncertainty of a pick | Spread of the automatic picks when the shots are redrawn at random. It stays the same when a pick is moved by hand. |
+| Smooth curve | Penalised least squares along log frequency, weighted by the uncertainty. The line goes into the inversion, the picks stay. |
+| Smooth image | A light blur for viewing, snapping and tracking. Automatic picks come from the original image. |
+| Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
 | Filled picks | Wavelength between two receiver spacings and one zone length. Only these are inverted. |
 | Band around a Vs profile | Middle 68% of all models that fit the picks within their error |
 | Depth limit | Half the longest wavelength used |
