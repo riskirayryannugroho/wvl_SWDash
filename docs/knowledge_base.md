@@ -2,7 +2,7 @@
 
 What the project knows: why the app works the way it does, what was decided, what was tested, and what is still open. It is written so that a person or a new Claude session can continue without reading the project chats.
 
-It describes version 0.3.0, on 23 December 2026. The [README](../README.md) explains how to use the app, and the [change log](../CHANGELOG.md) lists what changed. When one of them disagrees with this page, trust the code first, and correct this page.
+It describes version 0.3.1, on 23 December 2026. The [README](../README.md) explains how to use the app, and the [change log](../CHANGELOG.md) lists what changed. When one of them disagrees with this page, trust the code first, and correct this page.
 
 1. [Decisions](#1-decisions)
 2. [Processing chain](#2-processing-chain)
@@ -29,7 +29,7 @@ Made by Ray on 22 and 23 December 2026.
 | Release | Internal use only. Giving the app to anyone outside reopens the [licence question](#10-licences) |
 | Build | Our own app that reuses libraries. PAC, an open-source MASW app, stays an independent check |
 | Interface | Desktop app in PySide6 |
-| Packages | Python and all libraries are managed by uv |
+| Packages | Python and all libraries are managed by uv. Setup is a separate step from running |
 | Common Zone | One dispersion image per shot for a fixed group of receivers, then stacked |
 | CMPCC | The procedure of Hayashi and Suzuki (2004) |
 | Choice of method | Common Zone and CMPCC are options. The app shows one at a time and does not compare them |
@@ -291,7 +291,9 @@ This is a reading of the licences, not legal advice.
 
 ## 12. Working on the code
 
-- Run the app with `run.bat` or `./run.sh`, the tests with `uv run pytest`, and the demo figures with `uv run docs/figures.py`. The last one also prints the accuracy on the demo line.
+- Set up once, and again after each update, with `uv sync --locked --no-dev`. The [README](../README.md#set-up-once-with-uv) explains it.
+- `run.bat` and `./run.sh` only start the app. They install nothing, and say so when the setup is missing.
+- Run the tests with `uv run pytest`, and the demo figures with `uv run docs/figures.py`. The last one also prints the accuracy on the demo line.
 - `maswapp/core` holds the calculations and never imports Qt. `maswapp/ui` holds the pages.
 - **To add an inversion engine,** write a function like `evodcinv_engine` in `inversion.py` and add it to `ENGINES`.
 - **When an engine's results change,** raise the number in `key()` in `inversion.py`. Saved profiles then show as out of date.
