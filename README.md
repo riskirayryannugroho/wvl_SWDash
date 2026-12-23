@@ -4,14 +4,54 @@ Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (V
 
 ![The app with the Vs section of the demo line](docs/app-section.png)
 
-## Start
+## Requirements
 
-1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/). On Windows: `winget install --id=astral-sh.uv -e`
-2. Start the app:
-   - **Windows:** double-click `run.bat`
-   - **macOS (Apple chip) and Linux:** run `./run.sh`
+| What | Needed |
+| --- | --- |
+| Computer | 64-bit Windows, macOS 14 or newer on an Apple chip, or 64-bit Intel/AMD Linux from about 2022 on (glibc 2.34, such as Ubuntu 22.04). Tested on Linux so far. |
+| Python | 3.12 only. evodcinv needs NumPy 1.x, which has no ready-made build for Python 3.13 or newer. |
+| uv | Any recent version. It prepares Python and the packages. |
+| Disk and internet | About 1 GB of disk. Internet is needed for the setup only. |
 
-uv installs the right Python and the libraries by itself. The first start downloads them and needs an internet connection. To learn the app, choose **Open the demo line**.
+These packages are used directly. uv installs them, and the smaller packages they need, in the versions fixed in `uv.lock`:
+
+| Package | Version | Used for |
+| --- | --- | --- |
+| numpy | 1.26.4 | Calculations |
+| scipy | 1.17.1 | Filters |
+| obspy | 1.5.2 | Reading SEG-2, SEG-Y and SU files |
+| pywavelets | 1.10.0 | Wavelet noise removal |
+| disba | 0.7.0 | Theoretical dispersion curves |
+| evodcinv | 2.2.2 | Inversion of the curves to Vs |
+| pyside6-essentials | 6.12.1 | Windows and buttons |
+| pyqtgraph | 0.14.0 | Interactive plots |
+| matplotlib | 3.11.2 | Colour maps and README figures |
+
+## Set up once with uv
+
+[uv](https://docs.astral.sh/uv/) prepares everything the app needs before it can run. It does three things:
+
+- **Python:** it finds Python 3.12, or downloads it if the computer has none. Another Python version on the computer is left alone.
+- **Packages:** it installs the exact versions in `uv.lock`, so every computer calculates with the same packages.
+- **Own folder:** it puts them in `.venv` inside this folder, so they cannot disturb other programs. To remove them, delete `.venv`.
+
+1. Install uv:
+   - **Windows:** `winget install --id=astral-sh.uv -e`, then open a new terminal
+   - **macOS and Linux:** follow the [uv installation page](https://docs.astral.sh/uv/getting-started/installation/)
+2. Open a terminal in the folder of SWDash and run:
+
+   ```
+   uv sync --locked --no-dev
+   ```
+
+Run the same command again after each update of SWDash.
+
+## Run the app
+
+- **Windows:** double-click `run.bat`
+- **macOS and Linux:** run `./run.sh`
+
+These two files only start the app. They install nothing and need neither uv nor the internet. If the setup is missing, they say so. To learn the app, choose **Open the demo line**.
 
 ## Choose a method
 

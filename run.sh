@@ -1,8 +1,20 @@
 #!/bin/sh
-# Starts SWDash. uv installs Python and the libraries on the first start and keeps them up to date.
+# Starts SWDash. It installs nothing: set up the packages once with "uv sync" first, see README.md.
 here=$(cd "$(dirname "$0")" && pwd)
-if ! command -v uv >/dev/null 2>&1; then
-  echo "uv was not found. Install it as shown on https://docs.astral.sh/uv/getting-started/installation/ and try again."
+app="$here/.venv/bin/swdash"
+if [ ! -x "$app" ]; then
+  echo "SWDash is not set up yet. Run these two commands, then start it again:"
+  echo
+  echo "  cd \"$here\""
+  echo "  uv sync --locked --no-dev"
+  echo
+  echo "README.md explains this step and how to install uv."
   exit 1
 fi
-exec uv run --project "$here" --locked --no-dev swdash "$@"
+"$app" "$@"
+code=$?
+if [ $code -ne 0 ]; then
+  echo
+  echo "SWDash stopped with an error. After an update of SWDash, run \"uv sync --locked --no-dev\" in $here first."
+fi
+exit $code
