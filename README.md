@@ -95,3 +95,5 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 | `tests` | `uv run pytest` |
 
 The libraries are listed in `pyproject.toml` and fixed to exact versions in `uv.lock`. `uv add name` adds one, `uv lock --upgrade` moves to newer versions.
+
+Every change is written in [CHANGELOG.md](CHANGELOG.md).

@@ -1,0 +1,37 @@
+# Change log
+
+Every change to SWDash is written here, newest first. New changes go under **Unreleased** until the version number in `maswapp/__init__.py` is raised.
+
+## Unreleased
+
+### Added
+- This change log.
+
+## 0.2.0 (2026-12-23)
+
+### Added
+- **Method** list at the top right: Common Zone or CMPCC. Every page shows the chosen method only, and each method keeps its own images, picks and profiles.
+- Dispersion page: the input shot gather beside its dispersion curve, with the traces used drawn dark and arrows to step through the shots. CMPCC can also show the stacked correlations.
+- Vs section page: click a column, or tick it in the table, to show or hide its 1D profile, up to eight at once.
+- Vs section page: untick **In section** to leave a profile out of the section.
+
+### Changed
+- uv installs Python and the libraries. `pyproject.toml` and `uv.lock` replace `requirements.txt`, and `run.bat` and `run.sh` start the app through uv.
+- New project file format. Older projects still open, but their images are marked out of date and must be made again.
+- README and its figures show one method at a time.
+
+### Removed
+- Side-by-side views of the two methods, and the plot of their velocity difference in %.
+
+## 0.1.0 (2026-12-23)
+
+### Added
+- First version: geometry, shot gathers, dispersion images by Common Zone and CMPCC with picking, inversion, 2D Vs section, project files and export.
+- Demo line with a known true ground.
+- Colour map choice for the dispersion image and the Vs section.
+- Smoothing of the dispersion image (display) and of the dispersion curve (goes into the inversion).
+- Interpolation between profiles in the Vs section, for display only.
+- Example results in the README, and the script that draws them.
+
+### Fixed
+- The uncertainty band of the Vs profiles was far too narrow. On the demo line the 68% band held the true Vs in about 5% of the cells, and now in 72%.
