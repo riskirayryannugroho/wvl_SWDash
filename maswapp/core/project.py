@@ -141,7 +141,7 @@ class Profile:
     """Accepted Vs models of one method at one position."""
     z: np.ndarray               # depths, m
     vs: np.ndarray              # (models, depths) m/s
-    fit: np.ndarray             # (models, frequencies) calculated curves, best first; NaN outside the band
+    fit: np.ndarray             # (1, frequencies) curve of the best model; NaN outside the band
     misfit: float
     key: str                    # fingerprint of the inputs, to notice later changes
     zmax: float                 # half the longest wavelength used, m

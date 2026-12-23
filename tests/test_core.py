@@ -230,3 +230,29 @@ def test_smooth_image_keeps_ridge(base):
     s = smooth_image(c["zone"].image, f, V)
     assert np.allclose(s.max(axis=0), 1)
     assert np.allclose(m.pick(s, f, V), c["zone"].pick, rtol=0.03)
+
+
+def test_uncertainty_band_holds_the_truth():
+    """Exact curves with 2% error: the 95% range must hold the true ground nearly everywhere."""
+    from maswapp.core.inversion import evodcinv_engine
+    from maswapp.core.project import InvertSettings
+    f, held, near = np.arange(8.0, 61.0), [], []
+    s = InvertSettings(vs_min=90.0, vs_max=550.0)
+    for g in (synth.LEFT, synth.RIGHT):
+        c = synth.curve(g, f)
+        z, vs, fit, best = evodcinv_engine(f, c, 0.02 * c, 12.0, s)
+        true = g[np.searchsorted(np.cumsum(g[:-1, 0]), z, side="right"), 1]
+        lo, mid, hi = np.percentile(vs, [2.5, 50, 97.5], axis=0)
+        held += list((lo <= true) & (true <= hi))
+        near += list(np.abs(mid / true - 1))
+        assert best < 0.5 and np.allclose(fit[0], c, rtol=0.03)
+    assert np.mean(held) > 0.85 and np.median(near) < 0.1
+
+
+def test_even_sampling():
+    """Uniform inside a tilted ellipse: known spread, whatever the start."""
+    from maswapp.core.sample import spread
+    cov = np.array([[1.0, 0.8], [0.8, 1.0]])
+    inv = np.linalg.inv(cov)
+    got = spread(lambda x: x @ inv @ x, np.zeros((1, 2)) + 0.5, np.full(2, -9.0), np.full(2, 9.0), 1.0, 0)
+    assert np.allclose(np.cov(got.T), cov / 4, atol=0.05)      # uniform in an ellipse: cov / (n + 2)

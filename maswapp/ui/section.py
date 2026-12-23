@@ -72,8 +72,8 @@ class SectionPage(QWidget):
         s = QVBoxLayout(settings)
         s.setContentsMargins(0, 0, 0, 0)
         s.addWidget(self.form)
-        s.addWidget(soft("Many Vs models are tried. All that fit the picks within their error are kept, "
-                         "and their spread is the uncertainty shown."))
+        s.addWidget(soft("Many Vs models are tried, then all kinds that fit the curve within its error "
+                         "are sampled evenly. Their spread is the uncertainty shown."))
         view = QGroupBox("Section display")
         v = QVBoxLayout(view)
         v.setContentsMargins(0, 0, 0, 0)

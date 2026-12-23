@@ -12,62 +12,72 @@ from dataclasses import astuple
 import numpy as np
 
 from .project import Profile
+from .sample import spread
 from .smooth import smooth_curve
 
 
 def evodcinv_engine(freqs, c, error, depth, s):
-    """Global search with evodcinv (CPSO) on disba's forward model.
+    """Global search with evodcinv (CPSO), then even sampling of everything that fits as well.
 
     max_drop is the largest fall of Vs from one layer to the next. Without it the search also
     accepts a false fast crust, whose slowest mode is trapped below the surface. Accepted:
     curves within the error (misfit at most 1), or within 1.5 x the best if none is."""
     import progress
-    from disba import PhaseDispersion
+    from disba import DispersionError, PhaseDispersion
     from evodcinv import Curve as Observed, EarthModel, Layer
-    t = 1 / freqs
-    o = np.argsort(t)
-    k, lo, hi = s.layers, s.vs_min / 1e3, s.vs_max / 1e3
-    thick = 1.2 * depth / 1e3 / (k - 1)
-    nu = [0.3, 0.45]
+    from evodcinv._helpers import nafe_drake
+    o = np.argsort(1 / freqs)
+    t, c, error = 1 / freqs[o], c[o] / 1e3, error[o] / 1e3
+    k, nu = s.layers, (0.3, 0.45)
+    thick, vs = (0.001, max(1.2 * depth / 1e3 / (k - 1), 0.0015)), (s.vs_min / 1e3, s.vs_max / 1e3)
     model = EarthModel()
     for _ in range(k - 1):
-        model.add(Layer([0.001, max(thick, 0.0015)], [lo, hi], nu))
-    model.add(Layer(9.999, [lo, hi], nu))
+        model.add(Layer(thick, vs, nu))
+    model.add(Layer(9.999, vs, nu))
 
-    def drop(x):
-        vs = x[k - 1:2 * k - 1]
-        return 0.0 if (vs[1:] >= (1 - s.max_drop / 100) * vs[:-1]).all() else np.inf
+    # a model x is k - 1 thicknesses (km), k Vs (km/s) and k Poisson's ratios
+    low, high = (np.repeat([thick[j], vs[j], nu[j]], [k - 1, k, k]) for j in (0, 1))
 
-    rng, pop = np.random.default_rng(s.seed), 20
-    x0 = np.column_stack([rng.uniform(0.001, max(thick, 0.0015), (pop, k - 1)),
-                          np.sort(rng.uniform(lo, hi, (pop, k)), axis=1),
-                          rng.uniform(*nu, (pop, k))])
-    model.configure(optimizer="cpso", misfit="rmse", dc=0.002, extra_terms=[drop],
-                    optimizer_args=dict(popsize=pop, maxiter=s.iterations, seed=s.seed, x0=x0))
+    def falls(x):
+        v = x[k - 1:2 * k - 1]
+        return (v[1:] < (1 - s.max_drop / 100) * v[:-1]).any()
+
+    def curve(x):
+        """Calculated velocities in km/s at the periods t, or None where the mode does not exist."""
+        v, r = x[k - 1:2 * k - 1], x[2 * k - 1:]
+        vp = v * np.sqrt((2 - 2 * r) / (1 - 2 * r))
+        try:
+            d = PhaseDispersion(np.append(x[:k - 1], 0.0), vp, v, nafe_drake(vp), dc=0.002)(t, mode=0)
+        except DispersionError:
+            return None
+        return d.velocity if len(d.velocity) == len(t) else None
+
+    def misfit(x):
+        y = None if falls(x) else curve(x)
+        return np.inf if y is None else np.sqrt((((y - c) / error) ** 2).mean())
+
+    x0 = np.random.default_rng(s.seed).uniform(low, high, (20, len(low)))
+    x0[:, k - 1:2 * k - 1].sort(axis=1)
+    model.configure(optimizer="cpso", misfit="rmse", dc=0.002, extra_terms=[lambda x: np.inf if falls(x) else 0.0],
+                    optimizer_args=dict(popsize=20, maxiter=s.iterations, seed=s.seed, x0=x0))
     # evodcinv's progress bar keeps the stream it found at import, which is missing without a console
     progress.Infinite.file = io.StringIO()
     with contextlib.redirect_stdout(io.StringIO()):
-        res = model.invert([Observed(t[o], c[o] / 1e3, 0, "rayleigh", "phase",
-                                     uncertainties=error[o] / 1e3)], maxrun=s.runs)
+        res = model.invert([Observed(t, c, 0, "rayleigh", "phase", uncertainties=error)], maxrun=s.runs)
+    found, mis = np.asarray(res.models), np.asarray(res.misfits)
+    ratio = (found[:, :, 1] / found[:, :, 2]) ** 2
+    found = np.column_stack([found[:, :-1, 0], found[:, :, 2], (ratio - 2) / (2 * ratio - 2)])
+    best, limit = found[mis.argmin()], max(1.0, 1.5 * mis.min())
+    models = spread(misfit, found[mis <= limit], low, high, limit, s.seed)
+
     z = np.arange(0.25, depth, 0.5)
-    mis = np.asarray(res.misfits)
-    ids = np.argsort(mis)
-    ids = ids[mis[ids] <= max(1.0, 1.5 * mis.min())]
-    ids = ids[np.unique(np.linspace(0, len(ids) - 1, min(len(ids), 300)).astype(int))]
-    profiles, curves = [], []
-    for i in ids:
-        m = np.asarray(res.models[i])
-        top = np.concatenate([[0], np.cumsum(m[:-1, 0])]) * 1e3
-        profiles.append(m[np.searchsorted(top, z, side="right") - 1, 2] * 1e3)
-        y = np.full(len(freqs), np.nan)
-        if len(curves) < 60:                # enough to draw
-            try:
-                d = PhaseDispersion(m[:, 0], m[:, 1], m[:, 2], m[:, 3])(t[o], mode=0)
-                y[o] = np.interp(t[o], d.period, d.velocity * 1e3, left=np.nan, right=np.nan)
-            except Exception:               # disba finds no root for a few extreme models
-                pass
-            curves.append(y)
-    return z, np.array(profiles), np.array(curves), float(mis[ids[0]])
+    base = np.cumsum(models[:, :k - 1], axis=1) * 1e3
+    profiles = np.array([m[k - 1:2 * k - 1][np.searchsorted(b, z, side="right")] for m, b in zip(models, base)]) * 1e3
+    fit = np.full((1, len(t)), np.nan)
+    y = curve(best)
+    if y is not None:
+        fit[0, o] = y * 1e3
+    return z, profiles, fit, float(mis.min())
 
 
 ENGINES = {"evodcinv": evodcinv_engine}
@@ -101,7 +111,8 @@ def _hash(*parts):
 
 def keys(project):
     """Fingerprint of everything each inversion depends on: {(position, method): text}."""
-    s, out = astuple(project.invert), {}
+    # raise the number when the engine changes, so that older results show as out of date
+    s, out = (2, astuple(project.invert)), {}
     for i, pos in enumerate(project.positions):
         for m in pos.curves:
             v, ok, error, depth = inputs(project, pos, m)
