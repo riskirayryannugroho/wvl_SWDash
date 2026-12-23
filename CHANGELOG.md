@@ -6,6 +6,14 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 
 Nothing yet.
 
+## 0.3.1 (2026-12-23)
+
+### Added
+- README: requirements (computer, Python, packages with versions) and why uv is needed.
+
+### Changed
+- Setup and running are separate steps. `uv sync --locked --no-dev` prepares Python and the packages. `run.bat` and `run.sh` only start the app, and say so when the setup is missing.
+
 ## 0.3.0 (2026-12-23)
 
 ### Added

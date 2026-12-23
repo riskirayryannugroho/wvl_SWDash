@@ -1,14 +1,18 @@
 @echo off
-rem Starts SWDash. uv installs Python and the libraries on the first start and keeps them up to date.
+rem Starts SWDash. It installs nothing: set up the packages once with "uv sync" first, see README.md.
 cd /d "%~dp0"
-where uv >nul 2>nul
-if errorlevel 1 (
-  echo uv was not found. Install it with this command, then open a new window and try again:
+if not exist ".venv\Scripts\swdash.exe" (
+  echo SWDash is not set up yet. Open a terminal in this folder, run this command, then start it again:
   echo.
-  echo   winget install --id=astral-sh.uv -e
+  echo   uv sync --locked --no-dev
   echo.
+  echo README.md explains this step and how to install uv.
   pause
   exit /b 1
 )
-uv run --locked --no-dev swdash %*
-if errorlevel 1 pause
+".venv\Scripts\swdash.exe" %*
+if errorlevel 1 (
+  echo.
+  echo SWDash stopped with an error. After an update of SWDash, run "uv sync --locked --no-dev" in this folder first.
+  pause
+)
