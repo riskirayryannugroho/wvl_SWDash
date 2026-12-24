@@ -65,6 +65,8 @@ Pick **Common Zone**, **CMPCC** or **Two-station CWTCC** at the top right. Every
 
 Two-station CWTCC is meant for ground that changes along the line. It takes several times longer than the others.
 
+[How the methods work](#how-the-methods-work) explains each one step by step, with its references.
+
 ## Example results
 
 ### Demo line with Common Zone
@@ -126,6 +128,98 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 **Export results** writes `dispersion_curves.csv`, `vs_profiles.csv`, `positions.csv`, `settings.json` and `section.png`. A project is one `.swd` file that holds the records, edits, settings and results.
 
+## How the methods work
+
+All three methods start from the preprocessed records and end with one dispersion curve per position, which goes into the same inversion. They differ in what they measure and in how they combine the shots.
+
+| | Common Zone | CMPCC | Two-station CWTCC |
+| --- | --- | --- | --- |
+| Measured from | One group of receivers | Pairs of receivers around one midpoint | Every single pair of receivers |
+| Shots are combined by | Adding up images | Adding up correlations | Adding up correlations |
+| The curve comes from | The ridge of the image | The ridge of the image | Phase of each pair, then tomography |
+| Longest wavelength inverted | Zone length | Largest pair spacing | Largest pair spacing |
+| Main reference | Park et al. (1998), Neducza (2007), Socco et al. (2009) | Hayashi and Suzuki (2004) | Ikeda and Tsuji (2020) |
+
+### The phase-shift image
+
+Common Zone and CMPCC turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
+
+```math
+A(f, c) = \frac{1}{N}\left|\sum_{n=1}^{N} e^{\,2\pi i f x_n / c}\ \frac{U_n(f)}{|U_n(f)|}\right|
+```
+
+$U_n$ is the spectrum of trace $n$ and $x_n$ its distance. The sum is largest where $c$ is the true phase velocity. Dividing by $|U_n|$ removes the amplitude, so only the phase counts.
+
+The curve is picked along the ridge. Picking starts at the clearest frequency and follows the ridge both ways, with at most 12% change of velocity per frequency step. Wavelengths under two receiver spacings are never picked.
+
+### Common Zone
+
+1. Divide the line into zones of a chosen length and step. Zones may overlap.
+2. For each zone, take every shot outside it whose nearest offset is allowed and that has enough live receivers in the zone.
+3. Make a phase-shift image from each shot, where $x_n$ is the distance from the source to the receiver.
+4. Scale each image to a peak of 1 at every frequency, so that a strong shot cannot dominate.
+5. Add up the images and pick the curve.
+6. Place the result at the centre of the zone.
+
+**Good to know:** a long zone reaches longer wavelengths and greater depth, but blurs changes along the line.
+
+**References:** Common Zone is a name used in Geogiga Surface Plus, whose own calculation is not published. This version is our own, built from published steps: the image of Park et al. (1998), the stacking of images (Neducza, 2007), a receiver window that moves along the line with many shots (Socco et al., 2009), and the result placed at the centre of the receivers (Luo et al., 2009).
+
+### CMPCC
+
+CMPCC stands for common-midpoint cross-correlation.
+
+1. In each shot, correlate every pair of receivers that lies on one side of the source and has an allowed offset and spacing. The correlation keeps the phase difference between the two receivers and drops the shape of the source.
+2. Group the pairs of all shots by midpoint, within the bin width.
+3. In each group, add up the correlations of pairs with the same spacing. The amplitude is removed first, so every pair counts the same.
+4. Order the sums by spacing. The result looks like a shot gather, with spacing in place of offset.
+5. Make its phase-shift image, where $x_n$ is the spacing, and pick the curve.
+6. Place the result at the midpoint.
+
+**Good to know:** midpoints near the ends of the line have fewer pairs and shots.
+
+**Reference:** Hayashi and Suzuki (2004).
+
+### Two-station CWTCC
+
+CWTCC stands for continuous wavelet transform cross-coherence. A cross-coherence is a correlation without amplitude.
+
+1. **Stack.** For each pair of receivers, add up the cross-coherences of all suitable shots. The nearest offset must be at least the spacing $X$ of the pair, because the wave is not yet fully formed close to the source.
+2. **Transform.** A wavelet transform with a complex Morlet wavelet shows the stack in time and frequency together (Holschneider et al., 2005).
+3. **Follow the group wave.** The time of the largest amplitude is followed along frequency. It gives the group velocity, and places a time window that keeps other waves out.
+4. **Measure the phase.** Inside the window, the observed phase is compared with the predicted phase for each trial velocity. The best fit gives the phase between the two receivers as a part $\varphi$ of a cycle.
+5. **Settle the whole cycles.** The phase repeats after each cycle, so several velocities are possible. The CMPCC curve at the same midpoint selects the whole number $n$:
+
+   ```math
+   c(f) = \frac{f\,X}{\varphi(f) + n}
+   ```
+
+6. **Keep reliable wavelengths.** Only wavelengths between $X/3$ and $2X$ are used.
+7. **Tomography.** At each frequency, the travel time $X/c$ of a pair is the sum over the cells of ground between its two receivers. Solving all pairs together gives the velocity of every cell. *Sideways smoothing* sets how much detail is kept.
+8. Read the curve of each position from the cells.
+
+**Good to know:** it is meant for ground that changes along the line. A wrong CMPCC curve can shift a pair by a whole cycle. The image shows the pairs centred at the position, while the picks come from the tomography, so the two can differ where the ground changes.
+
+**References:** Ikeda and Tsuji (2020), who build on the wavelet method of Holschneider et al. (2005). The app differs from the paper in some steps, such as the range of pair spacings and less weight for pairs that disagree with the rest. The [knowledge base](docs/knowledge_base.md#two-station-cwtcc) lists every difference.
+
+### From the curve to Vs
+
+The three methods share the inversion. evodcinv searches for layered models whose calculated curve fits the picks, and every model that fits within the error is then sampled evenly (Goodman and Weare, 2010). The profile is the median of these models. The depth limit is half the longest wavelength used (Foti et al., 2018).
+
+### References
+
+- Foti, S., et al. (2018). [Guidelines for the good practice of surface wave analysis: a product of the InterPACIFIC project](https://doi.org/10.1007/s10518-017-0206-7). *Bulletin of Earthquake Engineering*, 16(6), 2367–2420.
+- Goodman, J., and Weare, J. (2010). [Ensemble samplers with affine invariance](https://doi.org/10.2140/camcos.2010.5.65). *Communications in Applied Mathematics and Computational Science*, 5(1), 65–80.
+- Hayashi, K., and Suzuki, H. (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://doi.org/10.1071/EG04007). *Exploration Geophysics*, 35(1), 7–13.
+- Holschneider, M., Diallo, M. S., Kulesh, M., Ohrnberger, M., Lück, E., and Scherbaum, F. (2005). [Characterization of dispersive surface waves using continuous wavelet transforms](https://doi.org/10.1111/j.1365-246X.2005.02787.x). *Geophysical Journal International*, 163(2), 463–478.
+- Ikeda, T., and Tsuji, T. (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). *Geophysics*, 85, EN17–EN28.
+- Luo, Y., Xia, J., Liu, J., Xu, Y., and Liu, Q. (2009). [Research on the middle-of-receiver-spread assumption of the MASW method](https://doi.org/10.1016/j.soildyn.2008.01.009). *Soil Dynamics and Earthquake Engineering*, 29(1), 71–79.
+- Neducza, B. (2007). [Stacking of surface waves](https://doi.org/10.1190/1.2431635). *Geophysics*, 72(2), V51–V58.
+- Park, C. B., Miller, R. D., and Xia, J. (1998). [Imaging dispersion curves of surface waves on multi-channel record](https://doi.org/10.1190/1.1820161). *SEG Technical Program Expanded Abstracts*, 1377–1380.
+- Socco, L. V., Boiero, D., Foti, S., and Wisén, R. (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). *Geophysics*, 74(6), G35–G45.
+
+The [knowledge base](docs/knowledge_base.md#13-references) lists further reading and says how far each source was checked.
+
 ## How the numbers are made
 
 | Shown | Meaning |
@@ -141,7 +235,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 ## When to use the filters
 
-All methods treat every frequency on its own and use only its phase. This decides which filters matter:
+All methods use only the phase of each frequency, not its amplitude. Two-station CWTCC also uses the arrival time, to keep other waves out. This decides which filters matter:
 
 | Filter | Effect on the dispersion curve |
 | --- | --- |

@@ -71,7 +71,7 @@ The filters and the mute never change the recorded data. They are settings of th
 6. AGC, which evens out the amplitude in time.
 7. Mute, by velocity for every record or drawn by hand for one.
 
-All methods treat each frequency on its own and use only its phase. This decides what helps:
+All methods use only the phase of each frequency. Two-station CWTCC also uses the arrival time, to keep other waves out. This decides what helps:
 
 - **Start with bad traces and the mute.** Add a filter only if the pick uncertainty goes down.
 - **Average removal and the frequency filter** change the curve very little inside the pass band. Frequencies that are cut out are lost for picking.
@@ -372,7 +372,8 @@ This is a reading of the licences, not legal advice.
 | Park, Miller and Xia (1998). [Imaging dispersion curves of surface waves on multi-channel record](https://doi.org/10.1190/1.1820161). SEG Expanded Abstracts, 1377–1380 | Dispersion image | Text |
 | Park, Miller and Xia (1999). [Multichannel analysis of surface waves](https://doi.org/10.1190/1.1444590). Geophysics, 64(3), 800–808 | MASW basics, offsets | Text |
 | Hayashi and Suzuki (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://www.geometrics.com/wp-content/uploads/2018/10/Hayashi_CMPXCorrelation.pdf). Exploration Geophysics, 35(1), 7–13 | CMPCC | Summary |
-| Ikeda and Tsuji (2020). Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data. Geophysics, accepted manuscript GEO-2019-0054, supplied by Ray | Two-station CWTCC | Text |
+| Ikeda and Tsuji (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). Geophysics, 85, EN17–EN28. Read as the accepted manuscript, supplied by Ray | Two-station CWTCC | Text |
+| Holschneider et al. (2005). [Characterization of dispersive surface waves using continuous wavelet transforms](https://doi.org/10.1111/j.1365-246X.2005.02787.x). Geophysical Journal International, 163(2), 463–478 | Wavelet propagator behind CWTCC, as Ikeda and Tsuji describe it | Record |
 | Socco, Boiero, Foti and Wisén (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). Geophysics, 74(6), G35–G45 | Common Zone, lateral constraint | Summary |
 | Neducza (2007). [Stacking of surface waves](https://doi.org/10.1190/1.2431635). Geophysics, 72(2), V51–V58 | Stacking images | Abstract |
 | Luo, Xia, Liu, Xu and Liu (2009). [Research on the middle-of-receiver-spread assumption of the MASW method](https://doi.org/10.1016/j.soildyn.2008.01.009). Soil Dynamics and Earthquake Engineering, 29(1), 71–79 | Position of the profile | Abstract |

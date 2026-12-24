@@ -9,6 +9,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
   - Two settings of its own: *Smallest pair spacing* and *Sideways smoothing*.
   - Positions reach closer to the ends of the line than with the other methods.
   - Where it differs from the paper is listed in the knowledge base.
+- README: how each of the three methods works, step by step, with the references.
 - `docs/figures.py` can draw the demo line with any method, for example `uv run docs/figures.py cwtcc`.
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
 
