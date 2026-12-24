@@ -1,6 +1,7 @@
 """Draw the README figures from real app results.
 
-uv run docs/figures.py                      the demo line, calculated from scratch
+uv run docs/figures.py                      the demo line with Common Zone, calculated from scratch
+uv run docs/figures.py cwtcc                the same with another method; files are called demo-cwtcc-....png
 uv run docs/figures.py line.swd name x      a saved project with the method it was saved with;
                                             files are called name-....png, x (m) is the position shown
 """
@@ -47,11 +48,12 @@ def gather(ax, p, pos):
     end = min(t[-1], 1.3 * off / p.image.vmin)
     for x, trace, dark in zip(s.rx, d, on):
         ax.plot(x + .8 * gap * trace, t, color=INK if dark else "#c9c9c9", lw=.6, zorder=3 if dark else 2)
-    half = (p.image.zone_length if p.method == "zone" else p.image.bin_width) / 2
+    half = {"zone": p.image.zone_length, "cmpcc": p.image.bin_width, "cwtcc": p.image.step}[p.method] / 2
     ax.axvspan(pos.x - half, pos.x + half, color=BLUE, alpha=.12, lw=0)
     ax.plot(s.sx, 0, "*", color=ORANGE, ms=13, clip_on=False, zorder=4)
     ax.set(ylim=(end, 0), xlabel="Position along the line (m)", ylabel="Time (s)")
-    what = f"{on.sum()} receivers in the zone" if p.method == "zone" else f"{pairs} pairs around the midpoint"
+    what = f"{on.sum()} receivers in the zone" if p.method == "zone" else \
+        f"{pairs} pairs {'around the midpoint' if p.method == 'cmpcc' else 'across this position'}"
     ax.set_title(f"Input: {s.name}, {what}")
 
 
@@ -68,7 +70,7 @@ def dispersion(p, pos, demo, path):
     model = true_ground(pos.x) if demo else None
     if model is not None:
         ax.plot(f, synth.curve(model, f), color=INK, lw=1.4, ls="--")
-    count = f"{c.shots} shots" if p.method == "zone" else f"{c.count} pairs from {c.shots} shots"
+    count = f"{c.shots} shots" if p.method == "zone" else f"{c.count} {'receiver ' if p.method == 'cwtcc' else ''}pairs from {c.shots} shots"
     ax.set(xlim=(f[0], f[-1]), ylim=(v[0], v[-1]), xlabel="Frequency (Hz)", ylabel="Phase velocity (m/s)",
            title=f"{TITLES[p.method]} at {pos.x:g} m: {count}")
     fig.colorbar(im, ax=ax, label="Normalised amplitude", pad=.01).outline.set_visible(False)
@@ -152,6 +154,9 @@ def main():
     demo = len(sys.argv) < 4
     if demo:
         p, name, x = demo_project(), "demo", 23.5       # clear of the step at 48 m
+        if len(sys.argv) > 1:
+            p.method = sys.argv[1]
+            name = f"demo-{p.method}"
         tasks.apply_images(p, tasks.make_images(p))
         tasks.apply_profiles(p, tasks.make_profiles(p))
         accuracy(p)

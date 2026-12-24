@@ -1,13 +1,15 @@
 import copy
+from dataclasses import replace
 
 import numpy as np
 import pytest
 
-from maswapp.core import geometry, imaging, importers, line, methods as m, preprocess, section, synth, tasks
+from maswapp.core import geometry, imaging, importers, line, methods as m, preprocess, section, synth, tasks, twostation
 from maswapp.core.demo import demo_project
 from maswapp.core.project import METHODS, Project, Shot
 
 V = np.arange(100.0, 500.0, 2.0)
+IMAGED = ("zone", "cmpcc")       # made position by position; CWTCC solves the whole line at once
 
 
 def flat(noise=0.1, shots=None, nr=96):
@@ -27,7 +29,7 @@ def curves(p, x=48.0):
     ln = line.build(p)
     q = p.image
     q.resamples = 4
-    return ln.freqs, {k: imaging.image_position(ln, x, k, q, V, p.receiver_spacing()).curve for k in METHODS}
+    return ln.freqs, {k: imaging.image_position(ln, x, k, q, V, p.receiver_spacing()).curve for k in IMAGED}
 
 
 @pytest.mark.parametrize("method", ["zone", "cmpcc"])
@@ -110,6 +112,19 @@ def test_coverage_matches_processing():
     for k in range(len(x)):
         assert m.cmpcc_gathers(ln, x[k], q.bin_width, q.max_spacing, q.min_offset, q.max_offset)[2].sum() == pairs[k]
     assert pairs.sum() > 1000
+    p.method = "cwtcc"
+    x, count = geometry.coverage(p)
+    i, j = twostation.pairs(ln.rx, q)
+    for k in range(0, len(x), 5):
+        want, seen = 0, set()
+        for a, b in zip(i, j):
+            if ln.rx[a] <= x[k] <= ln.rx[b]:
+                by = [s for s in range(len(ln.sx)) if ln.live[s, a] and ln.live[s, b]
+                      and twostation.shots_used(ln.sx[s], ln.rx[a], ln.rx[b], q)]
+                want += len(by) >= q.min_shots
+                seen.update((s, a, b) for s in by)
+        assert count[k] == want
+        assert sum(geometry.receivers_used(s, x[k], "cwtcc", q)[1] for s in p.active()) == len(seen)
 
 
 def test_cmp_gather_moves_out(base):
@@ -171,7 +186,8 @@ def test_whole_chain_and_file(tmp_path, method):
     p.method, p.image.step, p.image.resamples = method, 24.0, 10
     seen = []
     tasks.apply_images(p, tasks.make_images(p, lambda a, b: seen.append(a)))
-    assert seen[-1] == len(p.positions) and not p.images_stale
+    # CWTCC counts pairs, then frequencies
+    assert seen[-1] == (len(p.freqs) if method == "cwtcc" else len(p.positions)) and not p.images_stale
     tasks.apply_profiles(p, tasks.make_profiles(p))
     q = p.positions[0]
     v = np.median(q.profile.vs, axis=0)
@@ -188,12 +204,66 @@ def test_whole_chain_and_file(tmp_path, method):
     names = section.export(r, str(tmp_path / "out"))
     assert all((tmp_path / "out" / n).stat().st_size > 100 for n in names)
     # the other method's own setting changes nothing here, and its results are separate
-    r.image.bin_width, r.image.zone_length = (9.0, r.image.zone_length) if method == "zone" else (r.image.bin_width, 9.0)
+    setattr(r.image, "bin_width" if method == "zone" else "zone_length", 9.0)
+    if method != "cwtcc":
+        r.image.tomo_smooth += 1
     assert not r.images_stale
     r.shots[0].dead[3] = True
     assert r.images_stale
     r.method = "cmpcc" if method == "zone" else "zone"
     assert r.positions == []
+
+
+# ---- two-station CWTCC (Ikeda and Tsuji, 2020) ----
+
+def test_phase_misfit_minimum():
+    """The quick search comes within 0.5% of the smallest misfit of equation 6, also when a third of the window is noise."""
+    rng = np.random.default_rng(0)
+    weight = rng.random((60, 20))
+    weight /= weight.sum(axis=0)
+    true = rng.random(20)
+    ratio = np.exp(-2j * np.pi * (true + 0.03 * rng.standard_normal((60, 20))))
+    ratio[:20] = np.exp(2j * np.pi * rng.random((20, 20)))
+    got, trial = twostation.best_cycles(weight, ratio), np.arange(0, 1, 0.001)
+    for k in range(20):
+        of = lambda cycles: twostation.misfit(weight[:, k], ratio[:, k], cycles)
+        assert of(got[k:k + 1])[0] <= of(trial).min() * 1.005
+
+
+def test_pair_across_a_change():
+    """A pair across the step of the demo line sees the average slowness between its stations, in spite of
+    an earlier wave as strong as the surface wave that a time window must keep out."""
+    d, dt, rx, sx = synth.make(noise=0.5)
+    t = np.arange(d.shape[2]) * dt
+    for a, x0 in zip(d, sx):
+        early = 0.05 + np.abs(rx - x0)[:, None] / 1500
+        a += np.abs(a).max(axis=1, keepdims=True) * (1 - 2 * (np.pi * 40 * (t - early)) ** 2) * np.exp(-(np.pi * 40 * (t - early)) ** 2)
+    p = Project([Shot(f"r{i}", a, dt, 0.0, rx, 0 * rx, float(x)) for i, (a, x) in enumerate(zip(d, sx))])
+    geometry.suggest(p)
+    p.image = q = replace(p.image, fmin=12.0, fmax=50.0, resamples=0)
+    ln, wide = line.build(p), line.build(replace(p, image=twostation.band(q)))
+    i, j = np.array([40]), np.array([56])
+    got = twostation.midpoint_group(ln, wide, twostation.wavelets(ln.freqs, wide, q), (i, j), q, V)
+    true = 2 / (1 / synth.curve(synth.LEFT, ln.freqs) + 1 / synth.curve(synth.RIGHT, ln.freqs))
+    c = got.curves[0, 0]
+    ok = np.isfinite(c)
+    lam = c[ok] * 1.0 / ln.freqs[ok]
+    assert ok.sum() > 15 and lam.min() > 16 / 3 and lam.max() < 32        # equation 10
+    assert np.median(np.abs(c / true - 1)[ok]) < 0.02 and np.abs(c / true - 1)[ok].max() < 0.06
+
+
+def test_tomography_finds_change_and_ignores_strays():
+    lo, hi = np.triu_indices(97, 1)
+    keep = (hi - lo >= 6) & (hi - lo <= 23)
+    lo, hi = lo[keep].astype(float), hi[keep].astype(float)
+    left = (np.minimum(hi, 48) - lo).clip(0)
+    c = (hi - lo) / (left / 250 + (hi - lo - left) / 180)
+    rng = np.random.default_rng(0)
+    c *= 1 + 0.01 * rng.standard_normal(len(c))
+    c[rng.random(len(c)) < 0.1] *= 1.5
+    out = twostation.tomography(lo, hi, np.array([c, np.full(len(c), np.nan)]).T, np.arange(97.0), 8.0)
+    assert np.allclose(out[:42, 0], 250, rtol=0.03) and np.allclose(out[54:, 0], 180, rtol=0.03)
+    assert np.isnan(out[:, 1]).all()
 
 
 def test_cancel():
@@ -251,7 +321,7 @@ def test_opens_format_1(tmp_path):
     import zipfile
     p = demo_project()
     p.image.step, p.image.resamples = 36.0, 3
-    for k in METHODS:
+    for k in IMAGED:
         p.method = k
         tasks.apply_images(p, tasks.make_images(p))
     f = str(tmp_path / "new.swd")
@@ -262,20 +332,20 @@ def test_opens_format_1(tmp_path):
         r = meta.pop("results")
         meta.pop("method")
         meta.update(format=1, images_key="x", made_with=r["zone"]["made_with"], spacing=1.0, positions=[
-            dict(x=row["x"], curves={k: r[k]["positions"][i]["curve"] for k in METHODS}, profiles={})
+            dict(x=row["x"], curves={k: r[k]["positions"][i]["curve"] for k in IMAGED}, profiles={})
             for i, row in enumerate(r["zone"]["positions"])])
         b.writestr("project.json", json.dumps(meta))
         for n in a.namelist():
             part = n[:-4].split(".")
             if len(part) == 2 and part[0] == "cmpcc":
                 continue
-            if part[0] in METHODS:
+            if part[0] in IMAGED:
                 n2 = part[1] if len(part) == 2 else f"p{part[1]}.curves.{part[0]}.{part[3]}"
                 b.writestr(n2 + ".npy", a.read(n))
             elif n.endswith(".npy"):
                 b.writestr(n, a.read(n))
     q = Project.load(old)
-    for k in METHODS:
+    for k in IMAGED:
         assert [c.x for c in q.results[k].positions] == [c.x for c in p.results[k].positions]
         assert np.array_equal(q.results[k].positions[1].curve.pick, p.results[k].positions[1].curve.pick)
 
@@ -326,7 +396,7 @@ def test_filters_keep_curve(on):
         setattr(p.prep, k, v)
     f, c = curves(p)
     ok = f > 14                                 # below, the zone holds little over one wavelength
-    for method in METHODS:
+    for method in IMAGED:
         assert np.allclose(c[method].pick[ok], synth.curve(synth.LEFT, f)[ok], rtol=0.04)
 
 

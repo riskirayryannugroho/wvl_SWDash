@@ -2,7 +2,7 @@
 
 What the project knows: why the app works the way it does, what was decided, what was tested, and what is still open. It is written so that a person or a new Claude session can continue without reading the project chats.
 
-It describes version 0.3.1, on 23 December 2026. The [README](../README.md) explains how to use the app, and the [change log](../CHANGELOG.md) lists what changed. When one of them disagrees with this page, trust the code first, and correct this page.
+It describes version 0.3.1 with the unreleased changes in the change log, on 24 December 2026. The [README](../README.md) explains how to use the app, and the [change log](../CHANGELOG.md) lists what changed. When one of them disagrees with this page, trust the code first, and correct this page.
 
 1. [Decisions](#1-decisions)
 2. [Processing chain](#2-processing-chain)
@@ -21,7 +21,7 @@ It describes version 0.3.1, on 23 December 2026. The [README](../README.md) expl
 
 ## 1. Decisions
 
-Made by Ray on 22 and 23 December 2026.
+Made by Ray on 22 to 24 December 2026.
 
 | Topic | Decision |
 | --- | --- |
@@ -32,7 +32,8 @@ Made by Ray on 22 and 23 December 2026.
 | Packages | Python and all libraries are managed by uv. Setup is a separate step from running |
 | Common Zone | One dispersion image per shot for a fixed group of receivers, then stacked |
 | CMPCC | The procedure of Hayashi and Suzuki (2004) |
-| Choice of method | Common Zone and CMPCC are options. The app shows one at a time and does not compare them |
+| Two-station CWTCC | The method of Ikeda and Tsuji (2020), added as a third option |
+| Choice of method | Common Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools of the ZondST2D manual that suit active-shot MASW |
 | Vs section page | Each 1D profile is shown or hidden by clicking |
@@ -50,7 +51,7 @@ Made by Ray on 22 and 23 December 2026.
 | 1. Import | Reads SEG-2, SEG-Y and SU. Positions come from the headers when they look usable | `importers.py` |
 | 2. Geometry | Positions along one line, roll-along, coverage, and a check of positions against arrivals | `geometry.py` |
 | 3. Preprocess | Dead and reversed traces, stacking and joining of records, timing, filters, mute | `preprocess.py`, `geometry.py`, `line.py` |
-| 4. Image | Common Zone or CMPCC gives one image per position | `methods.py`, `imaging.py` |
+| 4. Image | The chosen method gives one image per position. Two-station CWTCC solves the whole line at once and gives the picks too | `methods.py`, `imaging.py`, `twostation.py` |
 | 5. Pick | Automatic ridge tracking with an uncertainty, then correction by hand | `methods.py`, `ui/dispersion.py` |
 | 6. Smooth | Optional smoothing of the picked curve | `smooth.py` |
 | 7. Invert | Finds the 1D Vs models that fit the curve | `inversion.py`, `sample.py` |
@@ -70,7 +71,7 @@ The filters and the mute never change the recorded data. They are settings of th
 6. AGC, which evens out the amplitude in time.
 7. Mute, by velocity for every record or drawn by hand for one.
 
-Common Zone and CMPCC treat each frequency on its own and use only its phase. This decides what helps:
+All methods use only the phase of each frequency. Two-station CWTCC also uses the arrival time, to keep other waves out. This decides what helps:
 
 - **Start with bad traces and the mute.** Add a filter only if the pick uncertainty goes down.
 - **Average removal and the frequency filter** change the curve very little inside the pass band. Frequencies that are cut out are lost for picking.
@@ -107,6 +108,34 @@ The app removes amplitude from the traces before correlating, so that only phase
 
 **Weak point:** midpoints near the ends of the line have fewer pairs and shots.
 
+### Two-station CWTCC
+
+After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cross-coherence. The code is `twostation.py`, and its comments give the equation numbers of the paper.
+
+1. For every pair of receivers with a suitable spacing, stack the cross-coherences of all shots. A shot counts when its nearest offset is at least the spacing of the pair.
+2. Transform the stack into time and frequency with a complex Morlet wavelet.
+3. Follow the time of the largest amplitude along frequency. This is the group velocity, and it places a time window on the surface wave.
+4. In that window, find the phase velocity whose predicted phase fits best. Whole cycles stay open, so a CMPCC curve at the same midpoint decides between the possible velocities.
+5. Keep wavelengths between a third of the pair spacing and twice the pair spacing.
+6. At each frequency, tomography along the line turns the travel times of all pairs into a velocity for every cell of one receiver spacing.
+7. Invert the curve at each position, as with the other methods.
+
+**What differs from the paper**
+
+| Step | Paper | App | Why |
+| --- | --- | --- | --- |
+| Pair spacings | 50 to 60 m only | From 6 receiver spacings to the largest pair spacing, each for its own wavelengths | Covers a wide band of frequencies |
+| Group velocity | Followed from a clear frequency | The same, but only 0.5 to 1.2 times the CMPCC velocity is searched | On the field line some pairs followed another wave |
+| Whole cycles | CMPCC velocity at one chosen frequency | Median over all usable frequencies | Needs no choice by hand |
+| Tomography | Least squares | Pairs that disagree with the others count less | The same strays bent the field result |
+| Smoothing weight | Not given | Half the largest pair spacing | Chosen on the demo line |
+| Weight of a pair | Matrix with 1/error | 1/error squared | The usual form of weighted least squares |
+| Vs inversion | Linearised, 25 layers | The app's own inversion | One inversion for all methods |
+
+**What the image means:** it shows how well the pairs centred at the position agree with each velocity. The picks come from the tomography, so they can leave the ridge where the ground changes sideways. *Snap to the ridge* and *Track from here* follow the image, not the tomography.
+
+**Weak points:** it leans on the CMPCC curve for the whole cycles, so a wrong CMPCC curve can shift a pair by one cycle. It needs shots at offsets of at least the pair spacing. The smoothing of the tomography also lowers the uncertainty, so do not compare uncertainties between methods.
+
 ### Image and picking
 
 - The image is the phase-shift transform of Park et al. (1998), used for both methods.
@@ -142,6 +171,8 @@ The app suggests starting values from the geometry (`suggest` in `geometry.py`).
 | Zone length, largest pair spacing | 23 receiver spacings, less on short lines | 23 m | 34.5 m |
 | Distance between profiles | About a sixth of the length above | 4 m | 6 m |
 | Midpoint bin width | 2 receiver spacings | 2 m | 3 m |
+| Smallest pair spacing (CWTCC) | 6 receiver spacings | 6 m | 9 m |
+| Sideways smoothing (CWTCC) | Half the largest pair spacing | 11.5 m | 17.2 m |
 | Smallest offset | 3 receiver spacings, or 4 (at least 4 m) when they are under 1.5 m | 4 m | 4.5 m |
 | Largest offset | 2 zone lengths | 46 m | 69 m |
 
@@ -179,6 +210,22 @@ Version 0.3.0 with the suggested settings and no filters, run again for this pag
 | One cell in ten is off by more than | 13% | 16% |
 | Cells where the 68% band holds the true Vs | 72% | 73% |
 
+### Demo line: Two-station CWTCC against the other methods
+
+Same settings, 24 December 2026. All methods are judged on the same stretch, 12 to 84 m, so these numbers differ slightly from the table above.
+
+| Error (median, and exceeded by one value in ten) | Common Zone | CMPCC | Two-station CWTCC |
+| --- | --- | --- | --- |
+| Phase velocity, over 12 m from the change | 0.4%, 1.3% | 0.4%, 1.5% | 0.2%, 1.0% |
+| Phase velocity, 4 to 12 m from it | 3.0%, 7.5% | 5.0%, 10.7% | 0.7%, 1.8% |
+| Phase velocity, under 4 m from it | 8.6%, 14.7% | 10.4%, 16.6% | 4.1%, 8.1% |
+| Vs, over 12 m from the change | 1.3%, 14% | 1.4%, 15% | 1.0%, 14% |
+| Vs, 4 to 12 m from it | 4.7%, 20% | 6.8%, 21% | 1.3%, 14% |
+
+The 68% band of CWTCC held the true Vs in 76% of the cells, measured as in the first table.
+
+**Read this with care.** The demo line adds up the local wavenumber along a straight path, which is exactly what the tomography assumes. It has no reflections from the change, no higher modes and no near field. The paper reports the same gain with full elastic modelling, which we have not repeated.
+
 ### Prototype: what happens beside a sharp change
 
 Measured before the app, on a similar line with 25 shots.
@@ -203,6 +250,16 @@ Filters on the same line, tried while version 0.3.0 was built:
 - **F-K filter:** the picks became less certain at more than half of the positions checked.
 - **Band pass wider than the image band:** no change.
 
+**Two-station CWTCC on the field line** (suggested settings, automatic picks):
+
+- The curves are much smoother along frequency than those of the other two methods, and cover 4.5 to 136.5 m instead of 17 to 125 m.
+- Between about 52 and 83 m it differs from Common Zone by 2 to 8% (median per position).
+- Near 112 m it differs from Common Zone by 48% but from CMPCC by 9%, so there the Common Zone picks look wrong. Near 118 m both differ, by 20% and 11%.
+- Automatic picks still need a check at the first position (4.5 m) above 45 Hz, and everywhere below 10 Hz.
+- Before the two changes against strays, some pairs followed another wave and the curves jumped, most of all at 20 to 50 m and 110 to 130 m.
+
+**Calculation time** with 4 cores: images 27 s for the demo line and 47 s for the field line, against 3 to 7 s for the other methods.
+
 **Not tested yet:** a line of our own, a site with a borehole, and the start files on Windows and macOS.
 
 ## 6. Lessons
@@ -211,6 +268,7 @@ Filters on the same line, tried while version 0.3.0 was built:
 | --- | --- |
 | Models from a global search crowd around the best one. The 68% band held the true Vs in only about 5% of cells | Samples all fitting models evenly. Do not use bands from before this fix |
 | The search accepted a false fast top layer that still fitted the curve | Limits how far Vs may fall with depth |
+| Several threads in each worker process made the tomography many times slower | Allows one thread per process |
 | Aliased energy captured the first automatic picks | Never picks waves shorter than two receiver spacings |
 | One channel on the field line was bad in 14 of 25 shots | Finds suspect traces by comparing neighbours |
 | evodcinv 2.2.2 fails with NumPy 2 | Fixes Python at 3.12 and NumPy below 2 |
@@ -295,10 +353,11 @@ This is a reading of the licences, not legal advice.
 - `run.bat` and `./run.sh` only start the app. They install nothing, and say so when the setup is missing.
 - Run the tests with `uv run pytest`, and the demo figures with `uv run docs/figures.py`. The last one also prints the accuracy on the demo line.
 - `maswapp/core` holds the calculations and never imports Qt. `maswapp/ui` holds the pages.
+- **To add a method,** give it a name in `METHODS`, `TITLES`, `LENGTH` and `OWN` in `project.py`, and a branch in `make_images()` in `tasks.py`, `receivers_used()` in `geometry.py` and the dispersion page.
 - **To add an inversion engine,** write a function like `evodcinv_engine` in `inversion.py` and add it to `ENGINES`.
 - **When an engine's results change,** raise the number in `key()` in `inversion.py`. Saved profiles then show as out of date.
 - **To add a filter,** put its settings in `Preprocess` in `project.py`, list them in `active()` so that images made without it show as out of date, and apply it in `run()` in `preprocess.py`.
-- **When the project file changes,** raise `FORMAT` in `project.py` and keep the older formats readable. Format 3 is in use, and formats 1 and 2 still open.
+- **When the project file changes,** raise `FORMAT` in `project.py` and keep the older formats readable. Format 4 is in use, and formats 1 to 3 still open.
 - **After any change to imaging, picking or inversion,** compare the demo accuracy with [section 5](#5-test-results).
 - **With every change,** write it in `CHANGELOG.md` under *Unreleased*. Correct this page when a decision, a test result or a limit changes.
 
@@ -313,6 +372,8 @@ This is a reading of the licences, not legal advice.
 | Park, Miller and Xia (1998). [Imaging dispersion curves of surface waves on multi-channel record](https://doi.org/10.1190/1.1820161). SEG Expanded Abstracts, 1377–1380 | Dispersion image | Text |
 | Park, Miller and Xia (1999). [Multichannel analysis of surface waves](https://doi.org/10.1190/1.1444590). Geophysics, 64(3), 800–808 | MASW basics, offsets | Text |
 | Hayashi and Suzuki (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://www.geometrics.com/wp-content/uploads/2018/10/Hayashi_CMPXCorrelation.pdf). Exploration Geophysics, 35(1), 7–13 | CMPCC | Summary |
+| Ikeda and Tsuji (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). Geophysics, 85, EN17–EN28. Read as the accepted manuscript, supplied by Ray | Two-station CWTCC | Text |
+| Holschneider et al. (2005). [Characterization of dispersive surface waves using continuous wavelet transforms](https://doi.org/10.1111/j.1365-246X.2005.02787.x). Geophysical Journal International, 163(2), 463–478 | Wavelet propagator behind CWTCC, as Ikeda and Tsuji describe it | Record |
 | Socco, Boiero, Foti and Wisén (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). Geophysics, 74(6), G35–G45 | Common Zone, lateral constraint | Summary |
 | Neducza (2007). [Stacking of surface waves](https://doi.org/10.1190/1.2431635). Geophysics, 72(2), V51–V58 | Stacking images | Abstract |
 | Luo, Xia, Liu, Xu and Liu (2009). [Research on the middle-of-receiver-spread assumption of the MASW method](https://doi.org/10.1016/j.soildyn.2008.01.009). Soil Dynamics and Earthquake Engineering, 29(1), 71–79 | Position of the profile | Abstract |
@@ -369,6 +430,10 @@ This is a reading of the licences, not legal advice.
 | Dispersion curve | Phase velocity of the surface wave at each frequency |
 | Fundamental mode | The slowest surface wave that can exist at a frequency; faster ones are higher modes |
 | CMPCC | Common-midpoint cross-correlation |
+| CWTCC | Continuous wavelet transform cross-coherence, measured between two stations |
+| Cross-coherence | Cross-correlation with the amplitude removed, so that only the phase differences remain |
+| Tomography | Finding the velocity of each cell of ground from travel times along many paths |
+| Group velocity | Speed of the energy of a wave; the phase velocity is the speed of its crests |
 | Offset | Distance from the source to a receiver |
 | Spacing | Distance between the two receivers of a pair, or between neighbouring receivers |
 | Near field | The area close to the source where the surface wave is not yet fully formed |

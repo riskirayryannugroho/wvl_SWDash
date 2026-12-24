@@ -1,4 +1,4 @@
-"""One survey line as spectra on a common frequency axis, ready for both methods."""
+"""One survey line as spectra on a common frequency axis, ready for every method."""
 from dataclasses import dataclass
 
 import numpy as np

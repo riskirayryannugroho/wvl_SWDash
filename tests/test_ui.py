@@ -233,8 +233,22 @@ def test_methods_are_separate(win):
     assert p.positions and p.positions[0].curve is not kept
     page.input.setCurrentIndex(page.input.count() - 1)
     assert "midpoint" in page.traces.plotItem.titleLabel.text
+    win.method.setCurrentIndex(2)
+    assert p.method == "cwtcc" and p.positions == [] and page.own[2].isVisibleTo(page) and page.own[1].isVisibleTo(page)
+    win.tabs.setCurrentIndex(0)
+    assert "Two-station" in win.geometry_page.cover.plotItem.titleLabel.text
+    win.tabs.setCurrentWidget(page)
+    p.image.min_spacing, p.image.resamples = 14.0, 3        # fewer pairs, to keep the test short
+    win.state.settings.emit()
+    win.make_images()
+    wait(win)
+    assert p.positions and "receiver pairs" in page.image.w.plotItem.titleLabel.text
+    assert "across this position" in page.traces.plotItem.titleLabel.text
+    page.input.setCurrentIndex(page.input.count() - 1)
+    assert "midpoint" in page.traces.plotItem.titleLabel.text
+    p.image.resamples = 5
     win.method.setCurrentIndex(0)
-    assert p.positions[0].curve is kept
+    assert p.positions[0].curve is kept and not page.own[2].isVisibleTo(page) and not p.images_stale
     page._restore()
 
 
