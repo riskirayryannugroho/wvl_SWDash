@@ -188,12 +188,7 @@ CWTCC stands for continuous wavelet transform cross-coherence. A cross-coherence
 2. **Transform.** A wavelet transform with a complex Morlet wavelet shows the stack in time and frequency together (Holschneider et al., 2005).
 3. **Follow the group wave.** The time of the largest amplitude is followed along frequency. It gives the group velocity, and places a time window that keeps other waves out.
 4. **Measure the phase.** Inside the window, the observed phase is compared with the predicted phase for each trial velocity. The best fit gives the phase between the two receivers as a part $\varphi$ of a cycle.
-5. **Settle the whole cycles.** The phase repeats after each cycle, so several velocities are possible. The CMPCC curve at the same midpoint selects the whole number $n$:
-
-   ```math
-   c(f) = \frac{f\,X}{\varphi(f) + n}
-   ```
-
+5. **Settle the whole cycles.** The phase repeats after each cycle, so several velocities are possible. The CMPCC curve at the same midpoint selects the whole number $n$ in $c = f X / (\varphi + n)$.
 6. **Keep reliable wavelengths.** Only wavelengths between $X/3$ and $2X$ are used.
 7. **Tomography.** At each frequency, the travel time $X/c$ of a pair is the sum over the cells of ground between its two receivers. Solving all pairs together gives the velocity of every cell. *Sideways smoothing* sets how much detail is kept.
 8. Read the curve of each position from the cells.
