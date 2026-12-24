@@ -157,3 +157,5 @@ The tools follow the trace editor of ZondST2D. First-arrival picking, amplitude 
 The libraries are listed in `pyproject.toml` and fixed to exact versions in `uv.lock`. `uv add name` adds one, `uv lock --upgrade` moves to newer versions.
 
 Every change is written in [CHANGELOG.md](CHANGELOG.md).
+
+The [knowledge base](docs/knowledge_base.md) holds the decisions, methods, test results, lessons, open questions and references behind the app.
