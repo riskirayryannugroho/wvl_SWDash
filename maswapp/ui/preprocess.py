@@ -196,7 +196,7 @@ class PreprocessPage(QWidget):
              ("fk_slow", "Slowest", "m/s", 5, 5000, 10, 0, "Keep it below the slowest phase velocity"),
              ("fk_fast", "Fastest", "m/s", 10, 9000, 50, 0, "Keep it above the fastest phase velocity")],
             [("agc", "Even out amplitudes in time (AGC)", "", 0, 0, 0, None,
-              "Also lifts noise. The images use only the phase, so it seldom improves them."),
+              "Also lifts noise, so it seldom improves the images. In CMPCC it also changes how much each pair counts."),
              ("agc_window", "Window", "s", 0.002, 10, 0.05, 3, "")])]
         for f in self.forms:
             f.changed.connect(self.state.settings.emit)

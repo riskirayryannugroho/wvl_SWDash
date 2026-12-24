@@ -3,7 +3,7 @@
 A global search crowds its models around the best one, so their spread is far too narrow. Here a
 group of walkers starts from models the search accepted, and moves through everything with a
 misfit below the limit, every such model being equally likely (stretch moves of Goodman and
-Weare, 2010, mixed with differential moves).
+Weare, 2010, mixed with differential moves in the manner of ter Braak, 2006).
 """
 import numpy as np
 

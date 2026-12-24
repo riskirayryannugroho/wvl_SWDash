@@ -11,11 +11,18 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
   - Where it differs from the paper is listed in the knowledge base.
 - README: how each of the three methods works, step by step, with the references.
 - `docs/figures.py` can draw the demo line with any method, for example `uv run docs/figures.py cwtcc`.
+- `HANDOFF.md`: what has been prepared, what is open, and every reference used, with how far each was checked.
+- `docs/figures.py` also prints how far the picks of the demo line are from the true curves.
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
 
 ### Changed
+- **CMPCC keeps the amplitudes when it correlates and stacks**, as Hayashi and Suzuki (2004) do, after a comparison with the full paper. Clear, strong pairs now count more than weak ones. New CMPCC results differ from older ones, and Two-station CWTCC changes slightly because it uses the CMPCC curve.
+  - The new setting *Remove amplitude first* brings the old way back. Older projects with CMPCC or Two-station CWTCC results open with it on, so their images and picks stay valid.
+  - What still differs from the paper, and why, is listed in the README and the knowledge base.
+- README figures of the field line with CMPCC, and of both lines with Two-station CWTCC, are drawn again.
+- References: every DOI was checked against Crossref or DataCite. Shortened titles are completed, and sources that the app relied on without naming them are added.
 - Calculations use one thread per worker process. More threads only waited for each other.
-- New project file format (4). Older projects still open and stay up to date.
+- New project file format (5). Older projects still open and stay up to date.
 
 ## 0.3.1 (2026-12-23)
 

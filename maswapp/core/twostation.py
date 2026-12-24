@@ -181,7 +181,7 @@ def midpoint_group(line, wide, w, ij, p, vels):
     `w` comes from wavelets()."""
     rx, f = line.rx, line.freqs
     x = (rx[ij[0][0]] + rx[ij[1][0]]) / 2
-    g, sp, n, _ = m.cmpcc_gathers(line, x, p.bin_width, p.max_spacing, p.min_offset, p.max_offset)
+    g, sp, n, _ = m.cmpcc_gathers(line, x, p.bin_width, p.max_spacing, p.min_offset, p.max_offset, p.whiten)
     if (n.sum(axis=1) > 0).sum() < p.min_shots or (n.sum(axis=0) > 0).sum() < 4:
         return None
     gap = np.median(np.diff(rx))

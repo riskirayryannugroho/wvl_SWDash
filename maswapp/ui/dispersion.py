@@ -34,7 +34,9 @@ ZONE_ROWS = [
 CMP_ROWS = [
     ("bin_width", "Midpoint bin width", "m", 0.05, 1000, 0.5, 2, "Pairs whose midpoint is inside the bin are used"),
     ("max_spacing", "Largest pair spacing", "m", 0.5, 5000, 1, 2, "Shorter spacings give finer sideways detail. "
-     "It also sets the longest wavelength used.")]
+     "It also sets the longest wavelength used."),
+    ("whiten", "Remove amplitude first", "", 0, 0, 0, None, "Off, as Hayashi and Suzuki (2004) do it: strong pairs count more than weak ones in the "
+     "CMPCC sum.\nOn: every pair and frequency counts the same. Weak, noisy pairs then count as much as good ones.")]
 TWO_ROWS = [
     ("min_spacing", "Smallest pair spacing", "m", 0.05, 5000, 1, 2, "A pair serves wavelengths from a third of its spacing to twice "
      "its spacing.\nShort pairs give the high frequencies and the finest sideways detail."),

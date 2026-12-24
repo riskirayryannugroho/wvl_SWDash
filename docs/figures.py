@@ -133,7 +133,19 @@ def sections(p, demo, path):
 
 
 def accuracy(p):
-    """Demo line: how far the section is from the true ground, away from its step and above the depth limit."""
+    """Demo line: how far the picks are from the true curves between 12 and 84 m, by distance from the step, and
+    how far the section is from the true ground, away from the step and above the depth limit."""
+    f, off = p.freqs, ([], [], [])
+    left, right = synth.curve(synth.LEFT, f), synth.curve(synth.RIGHT, f)
+    for q in p.positions:
+        if 12 <= q.x <= 84:
+            w = np.clip((q.x - 48) / 4 + .5, 0, 1)          # the ground changes over 4 m, as in synth.make
+            c = q.curve.pick
+            ok = np.isfinite(c) & (c / f >= 2 * p.spacing) & (c / f <= p.length)
+            off[int(abs(q.x - 48) <= 12) + int(abs(q.x - 48) < 4)].append(np.abs(c * ((1 - w) / left + w / right) - 1)[ok])
+    for where, e in zip(("over 12 m from the change", "4 to 12 m from it", "under 4 m from it"), off):
+        mid, high = 100 * np.percentile(np.concatenate(e), [50, 90])
+        print(f"{TITLES[p.method]}, phase velocity {where}: median error {mid:.1f}%, one value in ten above {high:.1f}%")
     miss, held = [], []
     for q in p.positions:
         model = true_ground(q.x)

@@ -44,6 +44,68 @@ def test_pair_count():
     assert m.cmpcc_gathers(ln, 11.5, 100, 100, 0, 1e3)[2].sum() == 276
 
 
+def test_cmpcc_follows_the_paper():
+    """Steps 1 to 5 of Hayashi and Suzuki (2004) done literally in the time domain: correlate every pair, stack equal
+    spacings that share the midpoint, transform. cmpcc_gathers() does the same with spectra."""
+    p = flat(noise=0.5, shots=[-5.0, -9.0], nr=24)
+    ln = line.build(p)
+    got, sp, n, _ = m.cmpcc_gathers(ln, 11.5, 0, 100, 0, 1e3)
+    nt, dt = p.shots[0].data.shape[1], p.shots[0].dt
+    lag = np.arange(1 - nt, nt) * dt
+    wave = np.exp(-2j * np.pi * lag[:, None] * ln.freqs)
+    assert sp.tolist() == list(range(1, 24, 2)) and (n == 1).all()       # one midpoint gives every other spacing
+    for k, d in enumerate(sp.astype(int)):
+        i, j = (23 - d) // 2, (23 + d) // 2
+        stack = sum(np.correlate(s.signal()[j], s.signal()[i], "full") for s in p.shots)
+        want = stack @ wave * dt ** 2
+        assert np.allclose(got[:, k].sum(axis=0), want, atol=1e-6 * np.abs(want).max())
+    # neighbouring midpoints half a spacing apart fill in the other spacings, as in figures 8 and 10 of the paper
+    assert m.cmpcc_gathers(ln, 11.5, 1, 100, 0, 1e3)[1].tolist() == list(range(1, 24))
+
+
+def test_strong_shot_leads_the_stack(base):
+    """Amplitudes are kept unless `whiten` is on: records of noise alone then do little harm."""
+    p = copy.deepcopy(base)
+    rng = np.random.default_rng(3)
+    for s in p.shots[::2]:
+        s.data = (1e-3 * np.abs(s.data).max() * rng.standard_normal(s.data.shape)).astype(np.float32)
+    p.image.bin_width = 1.0
+    f, kept = curves(p)
+    miss = lambda c: np.median(np.abs(c.pick / synth.curve(synth.LEFT, f) - 1))
+    p.image.whiten = True
+    f, removed = curves(p)
+    assert miss(kept["cmpcc"]) < 0.01 and miss(kept["cmpcc"]) < miss(removed["cmpcc"])
+    assert np.array_equal(kept["zone"].pick, removed["zone"].pick)
+
+
+def test_older_files_keep_their_images(tmp_path):
+    """Before format 5 the amplitude was always removed. Such results open up to date and stay as they were made."""
+    import json
+    import zipfile
+    p = demo_project()
+    p.method, p.image.step, p.image.resamples, p.image.whiten = "cmpcc", 36.0, 3, True
+    tasks.apply_images(p, tasks.make_images(p))
+    new, old = str(tmp_path / "new.swd"), str(tmp_path / "old.swd")
+    p.save(new)
+    with zipfile.ZipFile(new) as a, zipfile.ZipFile(old, "w") as b:
+        for n in a.namelist():
+            d = a.read(n)
+            if n == "project.json":
+                meta = json.loads(d)
+                meta["format"] = 4
+                del meta["image"]["whiten"], meta["results"]["cmpcc"]["made_with"]["whiten"]
+                d = json.dumps(meta)
+            b.writestr(n, d)
+    q = Project.load(old)
+    assert q.image.whiten and q.made_with["whiten"] and not q.images_stale
+    q.image.whiten = False
+    assert q.images_stale
+    q.method = "zone"
+    key = q.current_images_key()
+    q.image.whiten = True
+    assert q.current_images_key() == key
+
+
 def test_roll_along_mixed_sampling_and_delay(base):
     """Moving 48-channel spreads with a pre-trigger delay and shuffled channels give the same curve."""
     p = copy.deepcopy(base)
