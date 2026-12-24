@@ -16,7 +16,7 @@ class State(QObject):
     replaced = Signal()         # another project, or records added or removed
     geometry = Signal()         # positions, edits or which records are used
     settings = Signal()         # image settings
-    method = Signal()           # the other method was chosen
+    method = Signal()           # another method was chosen
     images = Signal()           # new images and picks
     picks = Signal(int)         # picks of one position
     profiles = Signal()         # new inversion results
@@ -56,7 +56,7 @@ class State(QObject):
             self.selected.emit(self.position)
 
     def choose(self, method):
-        """Switch between Common Zone and CMPCC. Each keeps its own images, picks and profiles."""
+        """Switch to another method. Each keeps its own images, picks and profiles."""
         p = self.project
         if method == p.method:
             return

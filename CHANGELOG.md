@@ -5,7 +5,16 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 ## Unreleased
 
 ### Added
+- **Two-station CWTCC**, a third method in the **Method** list, after Ikeda and Tsuji (2020). It measures a dispersion curve between single pairs of receivers with a wavelet transform, and turns all pairs into one curve per position by tomography. It keeps its own images, picks and profiles like the other methods.
+  - Two settings of its own: *Smallest pair spacing* and *Sideways smoothing*.
+  - Positions reach closer to the ends of the line than with the other methods.
+  - Where it differs from the paper is listed in the knowledge base.
+- `docs/figures.py` can draw the demo line with any method, for example `uv run docs/figures.py cwtcc`.
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
+
+### Changed
+- Calculations use one thread per worker process. More threads only waited for each other.
+- New project file format (4). Older projects still open and stay up to date.
 
 ## 0.3.1 (2026-12-23)
 

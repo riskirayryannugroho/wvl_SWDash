@@ -35,6 +35,11 @@ CMP_ROWS = [
     ("bin_width", "Midpoint bin width", "m", 0.05, 1000, 0.5, 2, "Pairs whose midpoint is inside the bin are used"),
     ("max_spacing", "Largest pair spacing", "m", 0.5, 5000, 1, 2, "Shorter spacings give finer sideways detail. "
      "It also sets the longest wavelength used.")]
+TWO_ROWS = [
+    ("min_spacing", "Smallest pair spacing", "m", 0.05, 5000, 1, 2, "A pair serves wavelengths from a third of its spacing to twice "
+     "its spacing.\nShort pairs give the high frequencies and the finest sideways detail."),
+    ("tomo_smooth", "Sideways smoothing", "m", 0, 5000, 1, 1, "The tomography removes detail along the line that is narrower than "
+     "this.\nToo little lets noise through, too much blurs sideways change.")]
 
 
 SMOOTHING = (("Off", 0.0), ("Light", 0.5), ("Strong", 1.0))        # octaves of frequency
@@ -112,7 +117,8 @@ class ImagePlot:
             item.setVisible(show_sides and y is not None)
             if y is not None:
                 item.setData(f, y, connect="finite")
-        count = f"{c.count} shots" if project.method == "zone" else f"{c.count} pairs from {c.shots} shots"
+        count = f"{c.count} shots" if project.method == "zone" else \
+            f"{c.count} {'receiver ' if project.method == 'cwtcc' else ''}pairs from {c.shots} shots"
         self.w.setTitle(f"{TITLES[project.method]} at {pos.x:g} m: {count}{', edited by hand' if c.edited else ''}",
                         color=style.INK, size="10pt")
         if rescale:
@@ -124,9 +130,9 @@ class DispersionPage(QWidget):
         super().__init__()
         self.state = state
         get = lambda: state.project.image
-        self.forms = [Form(get, r) for r in (ZONE_ROWS, CMP_ROWS, IMAGE_ROWS)]
+        self.forms = [Form(get, r) for r in (ZONE_ROWS, CMP_ROWS, TWO_ROWS, IMAGE_ROWS)]
         boxes = []
-        for title, f in zip(("Common Zone", "CMPCC", "Image"), self.forms):
+        for title, f in zip(("Common Zone", "Pairs", "Two-station", "Image"), self.forms):
             b = QGroupBox(title)
             lay = QVBoxLayout(b)
             lay.setContentsMargins(0, 0, 0, 0)
@@ -143,7 +149,7 @@ class DispersionPage(QWidget):
         lay.addWidget(self.map)
         boxes.insert(0, look)
 
-        self.own = boxes[1:3]
+        self.own = boxes[1:4]
         self.input = QComboBox()
         self.input.setToolTip("The records that this position is made from")
         self.input.currentIndexChanged.connect(lambda _: self._gather())
@@ -217,6 +223,9 @@ class DispersionPage(QWidget):
         main.addWidget(soft("Filled points are the picks used; with smoothing on, the orange line through them goes into the "
                             "inversion. Hollow points are outside the wavelength limits (dashed lines): two receiver "
                             "spacings, and the zone length or largest pair spacing."))
+        self.tomo = soft("The image shows the pairs centred here. The automatic picks come from tomography with every pair that "
+                         "crosses this place, so they can leave the bright ridge where the ground changes sideways.")
+        main.addWidget(self.tomo)
         main.addWidget(self.table)
         lay = QHBoxLayout(self)
         left = QVBoxLayout()
@@ -273,6 +282,8 @@ class DispersionPage(QWidget):
         zone = self.state.project.method == "zone"
         self.own[0].setVisible(zone)
         self.own[1].setVisible(not zone)
+        self.own[2].setVisible(self.state.project.method == "cwtcc")
+        self.tomo.setVisible(self.state.project.method == "cwtcc")
         self.show_sides.setVisible(zone)
         self.table.setColumnHidden(2, zone)
         self.table.setColumnHidden(4, not zone)
@@ -327,7 +338,7 @@ class DispersionPage(QWidget):
                     if s.use and s.located and receivers_used(s, x, p.method, made)[0].any():
                         self.input.addItem(f"{s.name}, source at {s.sx:g} m", i)
                         near[self.input.count() - 1] = abs(s.sx - x)
-                if p.method == "cmpcc":
+                if p.method != "zone":
                     self.input.addItem("All records, correlated and stacked (CMP gather)", -1)
                 k = self.input.findData(was) if was is not None else -1
                 self.input.setCurrentIndex(k if k >= 0 else min(near, key=near.get, default=0))
@@ -350,11 +361,12 @@ class DispersionPage(QWidget):
         used, pairs = receivers_used(s, x, p.method, made)
         far = np.abs(s.rx - s.sx)[used].max()
         gather.draw(self.traces, s, preprocess.run(s, p.prep, made), made, min(s.times[-1], 1.3 * far / made.vmin + 0.05), used=used)
-        half = (made.zone_length if p.method == "zone" else made.bin_width) / 2
+        half = {"zone": made.zone_length, "cmpcc": made.bin_width, "cwtcc": made.step}[p.method] / 2
         band = pg.LinearRegionItem((x - half, x + half), movable=False, brush=(37, 125, 224, 26), pen=pg.mkPen(None))
         band.setZValue(-5)
         self.traces.addItem(band, ignoreBounds=True)
-        what = f"{int(used.sum())} receivers in the zone" if p.method == "zone" else f"{pairs} pairs around the midpoint"
+        what = f"{int(used.sum())} receivers in the zone" if p.method == "zone" else \
+            f"{pairs} pairs {'around the midpoint' if p.method == 'cmpcc' else 'across this position'}"
         self.traces.setTitle(f"Input: {s.name}, {what}", color=style.INK, size="10pt")
 
     def _midpoint(self, x, made):

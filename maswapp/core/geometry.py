@@ -3,6 +3,8 @@ from collections import defaultdict
 
 import numpy as np
 
+from . import twostation
+from .line import Line
 from .project import LENGTH
 
 
@@ -183,6 +185,8 @@ def suggest(project):
     p = project.image
     length = min(23 * dx, max(span / 2, 11 * dx), spread)
     p.zone_length = p.max_spacing = round(float(length), 2)
+    p.min_spacing = round(float(min(6 * dx, length)), 2)
+    p.tomo_smooth = round(float(length) / 2, 2)
     p.step = round(max(dx, dx * round(length / dx / 6)), 2)
     p.bin_width = round(2 * dx, 2)
     p.min_offset = round(max(4 * dx, 4.0) if dx < 1.5 else 3 * dx, 2)
@@ -200,11 +204,17 @@ def receivers_used(shot, x, method, p):
         if z.sum() < p.min_receivers or shot.rx[z].min() < shot.sx < shot.rx[z].max():
             return none, 0
         return (z, 0) if p.min_offset <= d[z].min() <= p.max_offset else (none, 0)
-    near = np.flatnonzero(live & (np.abs(shot.rx - x) <= (p.max_spacing + p.bin_width) / 2 + 1e-6))
+    reach = p.max_spacing if method == "cwtcc" else (p.max_spacing + p.bin_width) / 2
+    near = np.flatnonzero(live & (np.abs(shot.rx - x) <= reach + 1e-6))
     near = near[np.argsort(shot.rx[near])]
     a, b = np.triu_indices(len(near), 1)
     i, j = near[a], near[b]
     lo, hi, first = shot.rx[i], shot.rx[j], np.minimum(d[i], d[j])
+    if method == "cwtcc":
+        ok = (lo <= x) & (hi >= x) & (hi - lo >= p.min_spacing - 1e-6) & (hi - lo <= p.max_spacing + 1e-6)
+        ok &= twostation.shots_used(shot.sx, lo, hi, p)
+        none[i[ok]] = none[j[ok]] = True
+        return none, int(ok.sum())
     ok = (np.abs((lo + hi) / 2 - x) <= p.bin_width / 2 + 1e-6) & (hi - lo <= p.max_spacing + 1e-6)
     ok &= ((shot.sx <= lo) | (shot.sx >= hi)) & (first >= p.min_offset) & (first <= p.max_offset)
     none[i[ok]] = none[j[ok]] = True
@@ -212,16 +222,28 @@ def receivers_used(shot, x, method, p):
 
 
 def coverage(project):
-    """What the present settings would give: positions, and shots per zone or pairs per midpoint."""
+    """What the present settings would give: positions, and shots per zone, trace pairs
+    per midpoint, or receiver pairs across each position."""
     st, p, m = project.stations(), project.image, project.method
     if len(st) < 2 or min(p.step, getattr(p, LENGTH[m])) <= 0:
         return np.array([]), np.array([])
     x = positions(st, p, m)
+    if m == "cwtcc":
+        return x, twostation.crossing(_layout(project, st), x, p)
     got = [[receivers_used(s, c, m, p) for s in project.active()] for c in x]
     return x, np.array([sum(int(u.any()) if m == "zone" else n for u, n in row) for row in got], int)
 
 
+def _layout(project, stations):
+    """The line without its traces: where the shots are and which stations each one has alive."""
+    shots = project.active()
+    live = np.zeros((len(shots), len(stations)), bool)
+    for k, s in enumerate(shots):
+        live[k, np.searchsorted(stations, np.round(s.rx, 3))] = ~s.dead & (np.abs(s.data).max(axis=1) > 0)
+    return Line(None, stations, np.array([s.sx for s in shots]), None, live)
+
+
 def positions(stations, p, method):
-    """Centres of the zones or midpoint bins along the line."""
-    half = getattr(p, LENGTH[method]) / 2
+    """Centres of the zones or midpoint bins along the line. Tomography needs only a pair across the place."""
+    half = (p.min_spacing if method == "cwtcc" else getattr(p, LENGTH[method])) / 2
     return np.arange(stations[0] + half, stations[-1] - half + 1e-6, p.step)

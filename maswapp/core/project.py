@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 import numpy as np
 
-FORMAT = 3      # 1 held the results of both methods together; 3 added preprocessing
+FORMAT = 4      # 1 held the results of both methods together; 3 added preprocessing; 4 added CWTCC
 
 
 @dataclass
@@ -106,6 +106,8 @@ class ImageSettings:
     step: float = 4.0
     bin_width: float = 2.0
     max_spacing: float = 24.0
+    min_spacing: float = 6.0        # CWTCC: smallest pair spacing
+    tomo_smooth: float = 8.0        # CWTCC: detail along the line that the tomography removes, m
     min_offset: float = 4.0
     max_offset: float = 45.0
     min_receivers: int = 8
@@ -158,11 +160,12 @@ class InvertSettings:
         return out
 
 
-METHODS = ("zone", "cmpcc")
-TITLES = {"zone": "Common Zone", "cmpcc": "CMPCC"}
-LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing"}
-# settings of one method, which the other ignores
-OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing")}
+METHODS = ("zone", "cmpcc", "cwtcc")
+TITLES = {"zone": "Common Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
+LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing", "cwtcc": "max_spacing"}
+# settings that not every method uses
+OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing"),
+       "cwtcc": ("bin_width", "max_spacing", "min_spacing", "tomo_smooth")}
 
 
 @dataclass
@@ -172,7 +175,7 @@ class Curve:
     auto: np.ndarray            # automatic picks, m/s
     pick: np.ndarray            # picks in use; NaN = no pick
     sd: np.ndarray              # spread when shots are redrawn, m/s
-    count: int                  # shots (Common Zone) or trace pairs (CMPCC)
+    count: int                  # shots (Common Zone), trace pairs (CMPCC) or receiver pairs across the position (CWTCC)
     shots: int
     forward: np.ndarray = None  # Common Zone only: picks from shots on one side
     reverse: np.ndarray = None
@@ -214,7 +217,7 @@ class Results:
 
 @dataclass
 class Project:
-    """`method` is the one in use; the other keeps its own results until it is chosen again."""
+    """`method` is the one in use; the others keep their own results until they are chosen again."""
     shots: list = field(default_factory=list)
     image: ImageSettings = field(default_factory=ImageSettings)
     invert: InvertSettings = field(default_factory=InvertSettings)
@@ -253,7 +256,7 @@ class Project:
 
     # ---- fingerprints ----
     def current_images_key(self):
-        other = OWN["cmpcc" if self.method == "zone" else "zone"]
+        other = {k for names in OWN.values() for k in names} - set(OWN[self.method])
         used = {k: v for k, v in asdict(self.image).items() if k not in other}
         h = hashlib.sha256(json.dumps([self.method, used], sort_keys=True).encode())
         filters = self.prep.active()

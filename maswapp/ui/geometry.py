@@ -211,7 +211,7 @@ class GeometryPage(QWidget):
         zone = p.method == "zone"
         w.clear()
         w.setTitle(f"{TITLES[p.method]} coverage with the present settings", color=style.INK, size="10pt")
-        w.setLabel("left", "Shots per zone" if zone else "Pairs per midpoint")
+        w.setLabel("left", {"zone": "Shots per zone", "cmpcc": "Pairs per midpoint", "cwtcc": "Receiver pairs across"}[p.method])
         if len(x):
             w.addItem(pg.BarGraphItem(x=x, height=count, width=0.85 * p.image.step, pen=pg.mkPen(None), brush=style.BLUE))
             w.setYRange(0, max(count.max(), 1) * 1.05, padding=0)

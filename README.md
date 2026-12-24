@@ -1,6 +1,6 @@
 # WVL SWDash
 
-Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Two methods are available: Common Zone and CMPCC.
+Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Three methods are available: Common Zone, CMPCC and two-station CWTCC.
 
 ![The app with the Vs section of the demo line](docs/app-section.png)
 
@@ -55,12 +55,15 @@ These two files only start the app. They install nothing and need neither uv nor
 
 ## Choose a method
 
-Pick **Common Zone** or **CMPCC** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
+Pick **Common Zone**, **CMPCC** or **Two-station CWTCC** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
 
 | Method | How it makes one dispersion image |
 | --- | --- |
 | Common Zone | One image per shot for a fixed group of receivers, normalised and stacked |
 | CMPCC | Trace pairs are correlated, grouped by midpoint, stacked by spacing, then transformed (Hayashi and Suzuki, 2004) |
+| Two-station CWTCC | A curve is measured between single pairs of receivers in the time-frequency domain, and tomography turns all pairs into one curve per position (Ikeda and Tsuji, 2020) |
+
+Two-station CWTCC is meant for ground that changes along the line. It takes several times longer than the others.
 
 ## Example results
 
@@ -92,7 +95,19 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 ![2D Vs section of the field line](docs/field-section.png)
 
-`uv run docs/figures.py` draws the demo figures again.
+### Both lines with Two-station CWTCC
+
+**Demo line.** The change at 48 m is sharper than with the other methods. Between 4 and 12 m from it, the typical (median) error of the phase velocity is 0.7%, against 3.0% with Common Zone and 5.0% with CMPCC. The demo line is calculated with the same straight-path rule that the tomography assumes, so expect less on real ground.
+
+![2D Vs section of the demo line with Two-station CWTCC](docs/demo-cwtcc-section.png)
+
+**Field line.** Automatic picks, not corrected. The true ground is not known. The image shows the pairs centred at the position, and the picks come from the tomography.
+
+![Shot gather and dispersion curve of the field line with Two-station CWTCC](docs/field-cwtcc-dispersion.png)
+
+![2D Vs section of the field line with Two-station CWTCC](docs/field-cwtcc-section.png)
+
+`uv run docs/figures.py` draws the demo figures again, and `uv run docs/figures.py cwtcc` draws them with another method.
 
 ## Steps
 
@@ -104,7 +119,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
    ![Filters on the preprocessing page](docs/app-preprocessing.png)
 
-3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. With CMPCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
+3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. With CMPCC and Two-station CWTCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
    ![Picking on the dispersion page](docs/app-dispersion.png)
 
 4. **Vs section.** Invert, then click a column of the section, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together. Untick **In section** to leave a profile out. Export the results.
@@ -119,14 +134,14 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 | Smooth curve | Penalised least squares along log frequency, weighted by the uncertainty. The line goes into the inversion, the picks stay. |
 | Smooth image | A light blur for viewing, snapping and tracking. Automatic picks come from the original image. |
 | Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
-| Filled picks | Wavelength between two receiver spacings and the zone length (Common Zone) or the largest pair spacing (CMPCC). Only these are inverted. |
+| Filled picks | Wavelength between two receiver spacings and the zone length (Common Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
 | Depth limit | Half the longest wavelength used |
 | Vs30 | Given only where the depth limit reaches 30 m |
 
 ## When to use the filters
 
-Both methods treat every frequency on its own and use only its phase. This decides which filters matter:
+All methods treat every frequency on its own and use only its phase. This decides which filters matter:
 
 | Filter | Effect on the dispersion curve |
 | --- | --- |

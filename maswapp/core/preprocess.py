@@ -1,7 +1,7 @@
 """Trace processing between the geometry and the dispersion images. The records themselves are never changed.
 
 Order: mean and polarity (Shot.signal), average in a window, frequency filter, wavelet filter, F-K filter,
-AGC, mute. All filters are symmetric in time, because both methods live on the phase.
+AGC, mute. All filters are symmetric in time, because all methods live on the phase.
 """
 import numpy as np
 import pywt
