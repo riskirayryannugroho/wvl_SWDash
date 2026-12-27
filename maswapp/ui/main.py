@@ -105,6 +105,7 @@ class MainWindow(QMainWindow):
         self.task.wait()
         self.task = None
         self._busy(False, said)
+        self.state.step.emit(None)
         if then:
             then()
 
@@ -167,7 +168,8 @@ class MainWindow(QMainWindow):
             tasks.apply_profiles(p, r, only)
             self.state.profiles.emit()
             self.what.setText(f"{len(r)} profiles calculated.")
-        self.run("Inverting…", lambda a, b: tasks.make_profiles(p, only, a, b), done)
+        live, first = lambda i, now: self.state.step.emit((i, now)), self.state.position
+        self.run("Inverting…", lambda a, b: tasks.make_profiles(p, only, a, b, live, first), done)
 
     def export(self):
         if not self.state.project.positions:

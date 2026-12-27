@@ -4,7 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from maswapp.core import geometry, imaging, importers, line, methods as m, preprocess, section, synth, tasks, twostation
+from maswapp.core import geometry, imaging, importers, inversion, line, methods as m, preprocess, section, synth, tasks, twostation
 from maswapp.core.demo import demo_project
 from maswapp.core.project import METHODS, Project, Shot
 
@@ -375,6 +375,48 @@ def test_interpolated_section():
     assert np.isnan(section.grid(p)[2][:, 2]).all()
     del p.positions[1:]
     assert np.isfinite(section.between(p)[2]).any()
+
+
+def test_smoothed_section():
+    """Blurs what is there, keeps blanks blank and an even section even."""
+    x, z = np.arange(0, 40, 4.0), np.arange(0.25, 10, 0.5)
+    v = np.full((len(z), len(x)), 200.0)
+    v[12:, 3] = np.nan
+    assert np.allclose(section.smooth(x, z, v, 4.0), v, equal_nan=True)
+    v[:, 5:] = 300
+    s = section.smooth(x, z, v, 4.0)
+    assert np.array_equal(np.isnan(s), np.isnan(v)) and 200 < s[0, 4] < 250 < s[0, 5] < 300
+    assert np.isnan(section.smooth(x, z, v * np.nan, 4.0)).all()
+
+
+@pytest.fixture(scope="module")
+def imaged():
+    p = demo_project()
+    p.image.step, p.image.resamples = 24.0, 5
+    tasks.apply_images(p, tasks.make_images(p))
+    return p
+
+
+def test_vs_before_inversion(imaged):
+    """Each usable phase velocity stands at a third of its wavelength."""
+    z, v = inversion.from_picks(imaged, imaged.positions[0])
+    c, ok = inversion.inputs(imaged, imaged.positions[0])[:2]
+    assert len(z) == ok.sum() and (np.diff(z) >= 0).all()
+    assert np.allclose(np.sort(c[ok] / imaged.freqs[ok] / 3), z) and np.allclose(np.sort(c[ok]), np.sort(v))
+
+
+def test_inversion_reports_its_steps(imaged):
+    """Watching changes nothing in the result, the best model only gets better, and the last news is the profile."""
+    news = []
+    seen = tasks.make_profiles(imaged, only=[0], live=lambda i, now: news.append((i, now)), first=0)
+    plain = tasks.make_profiles(imaged, only=[0])
+    assert np.array_equal(seen[0].vs, plain[0].vs) and seen[0].misfit == plain[0].misfit
+    assert {i for i, _ in news} == {0} and news[-1][1] is seen[0]
+    steps = [now for _, now in news[:-1]]
+    fits = [float(s.said.split()[-1]) for s in steps if s.said.startswith("Searching")]
+    assert len(fits) > 2 and fits == sorted(fits, reverse=True)
+    assert all(s.vs.shape in ((1, len(s.z)), (3, len(s.z))) and len(s.fit) == len(imaged.freqs) for s in steps)
+    assert len(tasks.make_profiles(imaged, only=[0], live=lambda *_: None)) == 1
 
 
 def test_opens_format_1(tmp_path):

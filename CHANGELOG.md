@@ -11,6 +11,10 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
   - Where it differs from the paper is listed in the knowledge base.
 - README: how each of the three methods works, step by step, with the references.
 - `docs/figures.py` can draw the demo line with any method, for example `uv run docs/figures.py cwtcc`.
+- Dispersion page: **a blue trace on the input shot gather shows where the 1D profile will be**. A dashed blue line marks the exact position, because it can fall between two receivers.
+- Vs section page: **1D Vs before inversion**, read straight off the picks at a third of the wavelength and drawn dashed. *Before inversion* and *After inversion* switch the two on and off. Positions can now be shown before they are inverted; their triangles are hollow.
+- Vs section page: **the inversion is drawn step by step**. The 1D graph and the fit follow the best model so far, then the spread of the models that fit. The chosen position comes first, then the others.
+- Vs section page: **Smooth section**, off by default, beside *Interpolate between profiles*. Both change the display and `section.png` only. The title of the section says which are on.
 - `HANDOFF.md`: what has been prepared, what is open, and every reference used, with how far each was checked.
 - `docs/figures.py` also prints how far the picks of the demo line are from the true curves.
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
@@ -21,6 +25,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
   - What still differs from the paper, and why, is listed in the README and the knowledge base.
 - README figures of the field line with CMPCC, and of both lines with Two-station CWTCC, are drawn again.
 - References: every DOI was checked against Crossref or DataCite. Shortened titles are completed, and sources that the app relied on without naming them are added.
+- Cancel stops images and inversion sooner: no further position is started once it is pressed. Those already being calculated still finish.
 - Calculations use one thread per worker process. More threads only waited for each other.
 - New project file format (5). Older projects still open and stay up to date.
 

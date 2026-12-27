@@ -3,11 +3,11 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPicture
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGroupBox, QHBoxLayout, QHeaderView, QSplitter,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import inversion, section
-from ..core.project import TITLES
+from ..core.project import TITLES, Profile
 from . import style
 from .common import Form, MapChoice, button, notice, number, side_panel, soft
 
@@ -84,6 +84,8 @@ class SectionPage(QWidget):
         self.blend = QCheckBox("Interpolate between profiles")
         self.blend.setToolTip("Display only. The profiles and the exported tables stay as calculated.")
         self.blend.setChecked(True)
+        self.smooth = QCheckBox("Smooth section")
+        self.smooth.setToolTip("A light blur over neighbouring profiles and depths. Display only, like the interpolation.")
         self.fade = QCheckBox("Fade where uncertain")
         self.fade.setChecked(True)
         self.auto = QCheckBox("Automatic colour range")
@@ -93,7 +95,7 @@ class SectionPage(QWidget):
         r.addWidget(self.lo)
         r.addWidget(self.hi)
         self.elev = QCheckBox("Draw below the ground elevation")
-        for w in (self.blend, self.fade, self.auto):
+        for w in (self.blend, self.smooth, self.fade, self.auto):
             v.addWidget(w)
             w.toggled.connect(lambda: self.draw())
         v.addLayout(r)
@@ -122,6 +124,7 @@ class SectionPage(QWidget):
         self.area.scene().sigMouseClicked.connect(self._click)
         self.area.scene().sigMouseMoved.connect(self._hover)
         self.read = soft(HINT)
+        self.live = None        # (position, Step or finished Profile) while the inversion runs
         self.on = {}            # position -> colour slot, in the order they were switched on
         self.table = QTableWidget(0, 6)
         self.table.setHorizontalHeaderLabels(["Position (m)", "Show profile", "In section", "Misfit", "Depth limit (m)", "Average Vs (m/s)"])
@@ -140,9 +143,21 @@ class SectionPage(QWidget):
         for w in (self.prof, self.fit):
             w.addLegend(offset=(-8, 8), labelTextColor=style.INK, brush=(255, 255, 255, 200))
         self.facts = soft("")
+        self.before, self.after = QCheckBox("Before inversion"), QCheckBox("After inversion")
+        self.before.setToolTip("Dashed: read straight off the picks. Each phase velocity is put at a third of its wavelength.\n"
+                               "A rough guide to compare with. The inversion does not start from it.")
+        self.after.setToolTip("Solid: the median of the models that fit, with their spread")
+        ticks = QHBoxLayout()
+        ticks.addWidget(QLabel("1D Vs"))
+        for w in (self.before, self.after):
+            w.setChecked(True)
+            w.toggled.connect(lambda: self._profiles())
+            ticks.addWidget(w)
+        ticks.addStretch(1)
         right = QWidget()
         rl = QVBoxLayout(right)
         rl.setContentsMargins(0, 0, 0, 0)
+        rl.addLayout(ticks)
         rl.addWidget(self.prof, 3)
         rl.addWidget(self.fit, 2)
         rl.addWidget(self.facts)
@@ -170,6 +185,7 @@ class SectionPage(QWidget):
         state.images.connect(self._fresh)
         state.method.connect(self._fresh)
         state.profiles.connect(self._inverted)
+        state.step.connect(self._step)
         state.picks.connect(lambda _: self.draw())
         state.settings.connect(self._stale)
         state.geometry.connect(lambda: self.draw())
@@ -189,8 +205,8 @@ class SectionPage(QWidget):
 
     def _inverted(self):
         ps = self.state.project.positions
-        self.on = {i: c for i, c in self.on.items() if i < len(ps) and ps[i].profile}
-        if not self.on and ps and ps[self.state.position].profile:
+        self.on = {i: c for i, c in self.on.items() if i < len(ps)}
+        if not self.on and ps:
             self.on = {self.state.position: 0}
         self.draw(rescale=True)
 
@@ -248,13 +264,19 @@ class SectionPage(QWidget):
             cx, cz, cv, cs = section.between(p)
             if len(cx) > 1:
                 cw, cd = cx[1] - cx[0], cz[1] - cz[0]
+        else:
+            cz = z
+        if self.smooth.isChecked() and len(cz):
+            cv, cs = (section.smooth(cx, cz, a, width) for a in (cv, cs))
         fade = 1 - 0.85 * np.clip(np.nan_to_num(cs) / 30, 0, 1) if self.fade.isChecked() else np.ones_like(cv)
         self.cells.set(cx, cw, self._ground(cx) if up else np.zeros(len(cx)), cd, cv, fade, levels, -1 if up else 1, colours)
-        a.setTitle(f"{TITLES[p.method]}: 2D Vs section", color=style.INK, size="10pt")
+        how = [t for w, t in ((self.blend, "interpolated"), (self.smooth, "smoothed")) if w.isChecked()]
+        a.setTitle(f"{TITLES[p.method]}: 2D Vs section" + (f" ({', '.join(how)})" if how else "") if len(have) else
+                   f"{TITLES[p.method]}: not inverted yet" if len(x) else TITLES[p.method], color=style.INK, size="10pt")
         a.invertY(not up)
         a.setLabel("left", "Elevation (m)" if up else "Depth (m)")
-        if rescale and len(have):
-            deepest = z[np.isfinite(vs).any(axis=1)].max() + 0.25
+        if rescale and len(x):
+            deepest = z[np.isfinite(vs).any(axis=1)].max() + 0.25 if len(have) else p.invert.depth or p.length / 2
             a.setXRange(x[0] - width / 2, x[-1] + width / 2, padding=0.01)
             a.setYRange(*((top.min() - deepest, top.max()) if up else (0, deepest)), padding=0.03)
         self._fill_table()
@@ -264,7 +286,7 @@ class SectionPage(QWidget):
     def _toggle(self, i):
         if i in self.on:
             del self.on[i]
-        elif self.state.project.positions[i].profile:
+        else:
             if len(self.on) == len(style.SERIES):       # every colour is taken: the oldest goes
                 del self.on[next(iter(self.on))]
             self.on[i] = next(c for c in range(len(style.SERIES)) if c not in self.on.values())
@@ -306,8 +328,9 @@ class SectionPage(QWidget):
                     it = QTableWidgetItem(t)
                     it.setTextAlignment(Qt.AlignCenter)
                     if k in (1, 2):
-                        it.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled if r else Qt.NoItemFlags)
-                        it.setCheckState(Qt.Checked if r and (i in self.on if k == 1 else q.use) else Qt.Unchecked)
+                        can = k == 1 or r
+                        it.setFlags(Qt.ItemIsUserCheckable | Qt.ItemIsEnabled if can else Qt.NoItemFlags)
+                        it.setCheckState(Qt.Checked if can and (i in self.on if k == 1 else q.use) else Qt.Unchecked)
                     self.table.setItem(i, k, it)
             if ps:
                 self.table.setCurrentCell(self.state.position, 0)
@@ -321,32 +344,69 @@ class SectionPage(QWidget):
         d = np.floor(min(r.zmax, r.z[-1]))
         return f"to {d:.0f} m", section.mean_vs(r, d) if d >= 1 else None
 
+    def _markers(self, on):
+        """A triangle per position: coloured while its 1D profile is on, hollow until it is inverted."""
+        ps = self.state.project.positions
+        x = np.array([q.x for q in ps])
+        self.dots.setData(x, self._ground(x) if self.elev.isChecked() else np.zeros(len(x)),
+                          brush=[pg.mkBrush(style.SERIES[on[i]] if i in on else "#9b9b9b" if q.profile else "w") for i, q in enumerate(ps)],
+                          pen=[pg.mkPen("w" if i in on or q.profile else "#9b9b9b") for i, q in enumerate(ps)])
+
+    def _picked(self, i, col, points):
+        """The 1D Vs before inversion, dashed. Returns its range of Vs."""
+        q = self.state.project.positions[i]
+        z, v = inversion.from_picks(self.state.project, q)
+        if not len(z):
+            return []
+        self.prof.plot(v, z, pen=pg.mkPen(col, width=1.5, style=Qt.DashLine), name=f"{q.x:g} m, before",
+                       **dict(symbol="o", symbolSize=4, symbolBrush="w", symbolPen=col) if points else {})
+        return [v.min(), v.max()]
+
+    def _to_fit(self, i, faint, col):
+        p = self.state.project
+        v, ok, error, _ = inversion.inputs(p, p.positions[i])
+        self.fit.addItem(pg.ErrorBarItem(x=p.freqs[ok], y=v[ok], height=2 * error[ok], beam=0, pen=pg.mkPen(faint, width=3)))
+        self.fit.plot(p.freqs[ok], v[ok], pen=None, symbol="o", symbolSize=5, symbolBrush=col, symbolPen=None)
+
+    def _band(self, lo, hi, edge, faint):
+        # one closed outline, since FillBetweenItem fills between y values only
+        band = pg.QtWidgets.QGraphicsPathItem(pg.arrayToQPath(
+            np.concatenate([np.repeat(lo, 2), np.repeat(hi, 2)[::-1]]), np.concatenate([edge, edge[::-1]])))
+        band.setBrush(faint)
+        band.setPen(pg.mkPen(None))
+        self.prof.addItem(band)
+
+    @staticmethod
+    def _edges(z):
+        """Depths of the corners of a stepped profile with cells centred at z."""
+        return np.repeat(np.append(z - 0.25, z[-1] + 0.25), 2)[1:-1]
+
     def _profiles(self):
-        p, up = self.state.project, self.elev.isChecked()
+        p = self.state.project
         for w in (self.prof, self.fit):
             w.clear()
-        real = [i for i, q in enumerate(p.positions) if q.profile]
-        x = np.array([p.positions[i].x for i in real])
-        self.dots.setData(x, self._ground(x) if up else np.zeros(len(x)),
-                          brush=[pg.mkBrush(style.SERIES[self.on[i]] if i in self.on else "#9b9b9b") for i in real])
+        self.prof.setTitle("1D Vs profiles", color=style.INK, size="10pt")
+        self._markers(self.on)
         # with several profiles on, bands and picks would bury each other
-        few, facts, deepest = len(self.on) <= 2, [], 0
+        few, facts, deepest, span = len(self.on) <= 2, [], 0, []
+        before, after = self.before.isChecked(), self.after.isChecked()
         for i, slot in self.on.items():
             q, r, col = p.positions[i], p.positions[i].profile, style.SERIES[slot]
             faint = QColor(col)
             faint.setAlpha(45)
-            lo, mid, hi = np.percentile(r.vs, [16, 50, 84], axis=0)
-            edge = np.repeat(np.append(r.z - 0.25, r.z[-1] + 0.25), 2)[1:-1]
+            deepest = max(deepest, r.z[-1] if r else p.invert.depth or p.length / 2)
             if few:
-                v_in, ok, error, _ = inversion.inputs(p, q)
-                self.fit.addItem(pg.ErrorBarItem(x=p.freqs[ok], y=v_in[ok], height=2 * error[ok], beam=0, pen=pg.mkPen(faint, width=3)))
-                self.fit.plot(p.freqs[ok], v_in[ok], pen=None, symbol="o", symbolSize=5, symbolBrush=col, symbolPen=None)
-                # one closed outline, since FillBetweenItem fills between y values only
-                band = pg.QtWidgets.QGraphicsPathItem(pg.arrayToQPath(
-                    np.concatenate([np.repeat(lo, 2), np.repeat(hi, 2)[::-1]]), np.concatenate([edge, edge[::-1]])))
-                band.setBrush(faint)
-                band.setPen(pg.mkPen(None))
-                self.prof.addItem(band)
+                self._to_fit(i, faint, col)
+            if before:
+                span += self._picked(i, col, few)
+            if not r:
+                facts.append(f"<b>{q.x:g} m</b>: not inverted yet")
+            if not r or not after:
+                continue
+            lo, mid, hi = np.percentile(r.vs, [16, 50, 84], axis=0)
+            edge = self._edges(r.z)
+            if few:
+                self._band(lo, hi, edge, faint)
                 self.prof.addItem(pg.InfiniteLine(r.zmax, angle=0, pen=pg.mkPen(col, width=1, style=Qt.DotLine)))
                 name, v = self._average(r)
                 facts.append(f"<b>{q.x:g} m</b>: misfit {r.misfit:.2f}, depth limit {r.zmax:.1f} m"
@@ -355,17 +415,57 @@ class SectionPage(QWidget):
             self.prof.plot(np.repeat(mid, 2), edge, pen=pg.mkPen(col, width=2), name=f"{q.x:g} m")
             if len(r.fit):
                 self.fit.plot(p.freqs, r.fit[0], pen=pg.mkPen(col, width=2), connect="finite", name=f"{q.x:g} m")
-            deepest = max(deepest, r.z[-1])
+            # set by hand below: the bands do not count in the automatic range
+            span += [lo.min(), hi.max()] if few else [mid.min(), mid.max()]
         if deepest:
             self.prof.setYRange(0, deepest, padding=0.01)
-            # set by hand: the bands do not count in the automatic range
-            shown = np.concatenate([np.percentile(p.positions[i].profile.vs, [16, 84] if few else [50], axis=0).ravel() for i in self.on])
-            self.prof.setXRange(shown.min(), shown.max(), padding=0.05)
-            facts.append("Bands hold the middle 68% of the accepted models. Dotted lines mark the depth limits." if few
-                         else "Bands and picks are drawn for up to two profiles.")
-        elif real:
+            if span:
+                self.prof.setXRange(min(span), max(span), padding=0.05)
+            if before:
+                facts.append("Dashed: Vs before inversion, read off the picks at a third of the wavelength. A rough guide only.")
+            if after and any(p.positions[i].profile for i in self.on):
+                facts.append("Bands hold the middle 68% of the accepted models. Dotted lines mark the depth limits." if few
+                             else "Bands and picks are drawn for up to two profiles.")
+        elif p.positions:
             facts.append("Click the section to show a profile.")
         self.facts.setText("<br>".join(facts))
+
+    # ---- while the inversion runs ----
+    def _step(self, news):
+        """Draw one position as it is being inverted: the chosen one first, then whichever comes next."""
+        if news is None:
+            if self.live:
+                self.live = None
+                self._profiles()
+            return
+        i, now = news
+        if self.live and self.live[0] != i and i != self.state.position and not isinstance(self.live[1], Profile):
+            return                          # stay with one position until it is finished
+        if not self.live or self.live[0] != i:
+            self.span = [np.inf, -np.inf]
+        self.live = i, now
+        p, col = self.state.project, style.BLUE
+        q, done = p.positions[i], isinstance(now, Profile)
+        faint = QColor(col)
+        faint.setAlpha(45)
+        for w in (self.prof, self.fit):
+            w.clear()
+        self._markers({i: 0})
+        self.prof.setTitle(f"Inverting {q.x:g} m", color=style.INK, size="10pt")
+        seen = self._picked(i, col, True) if self.before.isChecked() else []
+        rows = np.percentile(now.vs, [16, 50, 84], axis=0) if done else now.vs
+        edge, mid = self._edges(now.z), rows[len(rows) // 2]
+        if len(rows) == 3:
+            self._band(rows[0], rows[2], edge, faint)
+        self.prof.plot(np.repeat(mid, 2), edge, pen=pg.mkPen(col, width=2),
+                       name="median of the models that fit" if len(rows) == 3 else "best model so far")
+        self._to_fit(i, faint, col)
+        self.fit.plot(p.freqs, now.fit[0] if done else now.fit, pen=pg.mkPen(col, width=2), connect="finite")
+        # the range only grows, so that the graph does not jump about
+        self.span = [min(self.span[0], rows.min(), *seen), max(self.span[1], rows.max(), *seen)]
+        self.prof.setXRange(*self.span, padding=0.05)
+        self.prof.setYRange(0, now.z[-1], padding=0.01)
+        self.facts.setText(f"<b>{q.x:g} m</b>: " + (f"finished, misfit {now.misfit:.2f}" if done else now.said))
 
     def _column(self, scene):
         """Nearest position to a point on the section, and that point."""

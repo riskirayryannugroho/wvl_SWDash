@@ -41,6 +41,13 @@ The app used to remove the amplitude of every trace before correlating. The pape
 - **Field line:** the uncertainty of the picks fell at 16 of 19 positions (median from 15% to 7%) and rose at 3. The true ground is unknown, so this is not proof of better curves.
 - **Not reproduced:** the paper reports better sideways resolution than conventional MASW. In our simplified simulation of its example, CMPCC was sharper only when the pair spacing was limited to 23 m.
 
+### Added on 28 December 2026
+
+- **Dispersion page:** a blue trace on the shot gather shows where the 1D profile will be.
+- **Vs section page:** 1D Vs before and after inversion, the inversion drawn step by step, and a section that can be interpolated or smoothed.
+
+These change what is shown, not the results.
+
 ## How sure we are
 
 | Statement | Basis |
@@ -138,6 +145,7 @@ The app used to remove the amplitude of every trace before correlating. The pape
 ### What we could not confirm
 
 - **Common Zone:** no publication describes Geogiga's calculation.
+- **Vs before inversion:** drawn at a third of the wavelength, with the phase velocity as it is. Ikeda and Tsuji (2020) name a one-third wavelength transform for their starting model, but not whether the velocity is scaled. Taking it as it is, is our choice.
 - **Density in the inversion:** evodcinv calls it the Nafe-Drake relation and names no paper, so none is given here.
 - **Section figure in Hayashi and Suzuki (2004):** the text and the caption of Figure 9 name the two sections the other way round.
 - **A published ASTM standard for MASW:** none was found, only [draft WK89536](https://www.astm.org/workitem-wk89536).

@@ -36,8 +36,8 @@ Made by Ray on 22 to 24 December 2026.
 | Choice of method | Common Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools of the ZondST2D manual that suit active-shot MASW |
-| Vs section page | Each 1D profile is shown or hidden by clicking |
-| Smoothing | The dispersion image and the picked curve can be smoothed. The Vs section is only interpolated for display, with no smoothing in the inversion for now |
+| Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026) |
+| Smoothing | The dispersion image and the picked curve can be smoothed. The Vs section can be interpolated and smoothed for display, each with its own switch. There is no smoothing in the inversion for now |
 | Change log | Every change to the app is written in `CHANGELOG.md`, as part of the same work |
 
 **Assumed, not confirmed by Ray:** Rayleigh waves, and roughly the top 100 m.
@@ -177,7 +177,7 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 
 - **Image:** a light Gaussian blur for viewing, snapping and tracking. Automatic picks always use the original image.
 - **Curve:** penalised least squares on slowness, along log frequency, weighted by the uncertainty. Light is 0.5 octave and Strong is 1 octave. The smoothed line is what gets inverted, and the picks are kept.
-- **Section:** linear interpolation between profiles, for display only.
+- **Section:** linear interpolation between profiles, and a Gaussian blur. The blur has a standard deviation of one profile distance along the line and a tenth of the deepest cell in depth, which is our own choice. Each has its own switch, and both are for display only. The blur also evens out the fading, and it hides sharp steps.
 
 ### Inversion
 
@@ -187,6 +187,10 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 4. The profile shown is the median, and the band is the middle 68% of those models.
 
 Vs may fall by at most 10% from one layer to the next by default. Raise *Largest Vs drop with depth* where a soft layer lies under a stiff one, because the default can hide it.
+
+**Vs before inversion:** each phase velocity of the curve to invert, drawn at a third of its wavelength. Ikeda and Tsuji (2020) build their starting model with a one-third wavelength transform and do not say whether they scale the velocity. We use the phase velocity as it is. The profile is a rough guide to compare with; our search starts from random models.
+
+**Live view:** evodcinv has no hook for its progress, so the engine counts and copies models in the misfit functions it hands over. The results are the same with and without it, which a test checks. The best model so far is drawn first, then the spread of the walkers of `sample.py`.
 
 **Depth limit:** half the longest wavelength used. This follows the InterPACIFIC guidelines (Foti et al., 2018).
 
@@ -401,7 +405,7 @@ This is a reading of the licences, not legal advice.
 - Run the tests with `uv run pytest`, and the demo figures with `uv run docs/figures.py`. The last one also prints the accuracy on the demo line.
 - `maswapp/core` holds the calculations and never imports Qt. `maswapp/ui` holds the pages.
 - **To add a method,** give it a name in `METHODS`, `TITLES`, `LENGTH` and `OWN` in `project.py`, and a branch in `make_images()` in `tasks.py`, `receivers_used()` in `geometry.py` and the dispersion page.
-- **To add an inversion engine,** write a function like `evodcinv_engine` in `inversion.py` and add it to `ENGINES`.
+- **To add an inversion engine,** write a function like `evodcinv_engine` in `inversion.py` and add it to `ENGINES`. Call its `report` now and then to feed the live view.
 - **When an engine's results change,** raise the number in `key()` in `inversion.py`. Saved profiles then show as out of date.
 - **To add a filter,** put its settings in `Preprocess` in `project.py`, list them in `active()` so that images made without it show as out of date, and apply it in `run()` in `preprocess.py`.
 - **When the project file changes,** raise `FORMAT` in `project.py` and keep the older formats readable. Format 5 is in use, and formats 1 to 4 still open.

@@ -121,10 +121,14 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
    ![Filters on the preprocessing page](docs/app-preprocessing.png)
 
-3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. With CMPCC and Two-station CWTCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
+3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. The blue trace shows where the 1D profile of this position will be. With CMPCC and Two-station CWTCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
    ![Picking on the dispersion page](docs/app-dispersion.png)
 
-4. **Vs section.** Invert, then click a column of the section, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together. Untick **In section** to leave a profile out. Export the results.
+4. **Vs section.** Click a column, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together.
+   - **Before inversion** shows the Vs read straight off the picks (dashed), and **After inversion** the calculated one. Either can be switched off.
+   - While the inversion runs, the 1D graph follows it step by step, starting with the chosen position.
+   - **Interpolate between profiles** and **Smooth section** change how the section is drawn, not the results.
+   - Untick **In section** to leave a profile out. Export the results.
 
 **Export results** writes `dispersion_curves.csv`, `vs_profiles.csv`, `positions.csv`, `settings.json` and `section.png`. A project is one `.swd` file that holds the records, edits, settings and results.
 
@@ -240,6 +244,8 @@ The [knowledge base](docs/knowledge_base.md#13-references) lists further reading
 | Smooth curve | Penalised least squares along log frequency, weighted by the uncertainty. The line goes into the inversion, the picks stay. |
 | Smooth image | A light blur for viewing, snapping and tracking. Automatic picks come from the original image. |
 | Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
+| Smoothed section | A light blur over about one profile distance and a tenth of the depth, for display only. It hides sharp steps, so look at the section without it as well. |
+| Vs before inversion | Each picked phase velocity at a third of its wavelength. A rough guide only, and the inversion does not start from it. Ikeda and Tsuji (2020) build their starting model with a one-third wavelength transform. |
 | Filled picks | Wavelength between two receiver spacings and the zone length (Common Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
 | Depth limit | Half the longest wavelength used |

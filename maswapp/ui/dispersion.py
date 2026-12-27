@@ -168,6 +168,8 @@ class DispersionPage(QWidget):
         gather_side = QVBoxLayout()
         gather_side.addLayout(pick)
         gather_side.addWidget(self.traces, 1)
+        self.where = soft("")
+        gather_side.addWidget(self.where)
         row.addLayout(gather_side, 1)
         row.addWidget(self.image.w, 1)
 
@@ -354,15 +356,18 @@ class DispersionPage(QWidget):
         self.traces.clear()
         if i is None or not p.positions:
             self.traces.setTitle("Input shot gather", color=style.INK, size="10pt")
+            self.where.setText("")
             return
         x, made = p.positions[self.state.position].x, ImageSettings(**p.made_with)
         if i < 0:
             self._midpoint(x, made)
             return
+        self.where.setText(f"<span style='color:{style.BLUE}'><b>Blue</b></span>: the 1D profile of this position will be at {x:g} m "
+                           "(dashed line, and the trace nearest to it).")
         s = p.shots[i]
         used, pairs = receivers_used(s, x, p.method, made)
         far = np.abs(s.rx - s.sx)[used].max()
-        gather.draw(self.traces, s, preprocess.run(s, p.prep, made), made, min(s.times[-1], 1.3 * far / made.vmin + 0.05), used=used)
+        gather.draw(self.traces, s, preprocess.run(s, p.prep, made), made, min(s.times[-1], 1.3 * far / made.vmin + 0.05), used=used, at=x)
         half = {"zone": made.zone_length, "cmpcc": made.bin_width, "cwtcc": made.step}[p.method] / 2
         band = pg.LinearRegionItem((x - half, x + half), movable=False, brush=(37, 125, 224, 26), pen=pg.mkPen(None))
         band.setZValue(-5)
@@ -378,6 +383,7 @@ class DispersionPage(QWidget):
             self.line = now, lines.build(dataclasses.replace(p, image=made))
         sp, t, d = imaging.cmp_gather(self.line[1], x, made)
         gap = float(np.median(np.diff(sp))) if len(sp) > 1 else 1.0
+        self.where.setText(f"The 1D profile will be at the midpoint, {x:g} m. Choose a record above to see it on the line.")
         self.traces.setLabel("bottom", "Spacing of the pair (m)")
         gather.wiggles(self.traces, sp, t, gather.scaled(d) * 0.75, gap, style.INK)
         self.traces.setTitle(f"Input: correlations stacked by spacing, midpoint {x:g} m", color=style.INK, size="10pt")
