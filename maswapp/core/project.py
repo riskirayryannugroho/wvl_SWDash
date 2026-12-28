@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 import numpy as np
 
-FORMAT = 4      # 1 held the results of both methods together; 3 added preprocessing; 4 added CWTCC
+FORMAT = 5      # 1 held the results of both methods together; 3 added preprocessing; 4 added CWTCC; 5 added whiten
 
 
 @dataclass
@@ -106,6 +106,7 @@ class ImageSettings:
     step: float = 4.0
     bin_width: float = 2.0
     max_spacing: float = 24.0
+    whiten: bool = False            # CMPCC: remove the amplitude of each trace before correlating
     min_spacing: float = 6.0        # CWTCC: smallest pair spacing
     tomo_smooth: float = 8.0        # CWTCC: detail along the line that the tomography removes, m
     min_offset: float = 4.0
@@ -164,8 +165,8 @@ METHODS = ("zone", "cmpcc", "cwtcc")
 TITLES = {"zone": "Common Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
 LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing", "cwtcc": "max_spacing"}
 # settings that not every method uses
-OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing"),
-       "cwtcc": ("bin_width", "max_spacing", "min_spacing", "tomo_smooth")}
+OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing", "whiten"),
+       "cwtcc": ("bin_width", "max_spacing", "whiten", "min_spacing", "tomo_smooth")}
 
 
 @dataclass
@@ -258,6 +259,8 @@ class Project:
     def current_images_key(self):
         other = {k for names in OWN.values() for k in names} - set(OWN[self.method])
         used = {k: v for k, v in asdict(self.image).items() if k not in other}
+        if used.get("whiten"):
+            del used["whiten"]          # what every file before format 5 did, so its results stay up to date
         h = hashlib.sha256(json.dumps([self.method, used], sort_keys=True).encode())
         filters = self.prep.active()
         if filters:
@@ -341,6 +344,11 @@ class Project:
                                 arrays.get(f"s{i}.top"), arrays.get(f"s{i}.bottom")))
         if meta["format"] == 1:
             meta["results"], arrays = _split(meta, arrays)
+        if meta["format"] < 5:
+            # images made before the setting existed were whitened; keep them, and the way they were made
+            p.image.whiten = bool({"cmpcc", "cwtcc"} & set(meta["results"]))
+            for r in meta["results"].values():
+                r["made_with"]["whiten"] = True
         for m, r in meta["results"].items():
             got = Results([], arrays[f"{m}.freqs"], arrays[f"{m}.vels"], r["images_key"], r["made_with"], r["spacing"])
             for i, row in enumerate(r["positions"]):

@@ -89,7 +89,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 ### Field line with CMPCC
 
-25 hammer shots on 96 receivers, 1.5 m apart: the public test line of [PAC](https://github.com/JoseCunhaTeixeira/PAC). The picks are automatic and were not corrected, and the true ground is not known, so read this as an example of the output and not as a checked result.
+25 hammer shots on 96 receivers, 1.5 m apart: the public test line of [PAC](https://github.com/JoseCunhaTeixeira/PAC). The picks are automatic and were not corrected, and the true ground is not known, so read this as an example of the output and not as a checked result. The image also shows a second, faster wave near 30 to 41 Hz, which makes the picks there less certain.
 
 ![Shot gather and dispersion curve of the field line](docs/field-dispersion.png)
 
@@ -99,7 +99,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 ### Both lines with Two-station CWTCC
 
-**Demo line.** The change at 48 m is sharper than with the other methods. Between 4 and 12 m from it, the typical (median) error of the phase velocity is 0.7%, against 3.0% with Common Zone and 5.0% with CMPCC. The demo line is calculated with the same straight-path rule that the tomography assumes, so expect less on real ground.
+**Demo line.** The change at 48 m is sharper than with the other methods. Between 4 and 12 m from it, the typical (median) error of the phase velocity is 0.8%, against 2.2% with Common Zone and 3.9% with CMPCC. The demo line is calculated with the same straight-path rule that the tomography assumes, so expect less on real ground.
 
 ![2D Vs section of the demo line with Two-station CWTCC](docs/demo-cwtcc-section.png)
 
@@ -121,10 +121,14 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
    ![Filters on the preprocessing page](docs/app-preprocessing.png)
 
-3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. With CMPCC and Two-station CWTCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
+3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. The blue trace shows where the 1D profile of this position will be. With CMPCC and Two-station CWTCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
    ![Picking on the dispersion page](docs/app-dispersion.png)
 
-4. **Vs section.** Invert, then click a column of the section, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together. Untick **In section** to leave a profile out. Export the results.
+4. **Vs section.** Click a column, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together.
+   - **Before inversion** shows the Vs read straight off the picks (dashed), and **After inversion** the calculated one. Either can be switched off.
+   - While the inversion runs, the 1D graph follows it step by step, starting with the chosen position.
+   - **Interpolate between profiles** and **Smooth section** change how the section is drawn, not the results.
+   - Untick **In section** to leave a profile out. Export the results.
 
 **Export results** writes `dispersion_curves.csv`, `vs_profiles.csv`, `positions.csv`, `settings.json` and `section.png`. A project is one `.swd` file that holds the records, edits, settings and results.
 
@@ -163,22 +167,34 @@ The curve is picked along the ridge. Picking starts at the clearest frequency an
 
 **Good to know:** a long zone reaches longer wavelengths and greater depth, but blurs changes along the line.
 
-**References:** Common Zone is a name used in Geogiga Surface Plus, whose own calculation is not published. This version is our own, built from published steps: the image of Park et al. (1998), the stacking of images (Neducza, 2007), a receiver window that moves along the line with many shots (Socco et al., 2009), and the result placed at the centre of the receivers (Luo et al., 2009).
+**References:** Common Zone is a name used in Geogiga Surface Plus, whose own calculation is not published. This version is our own, built from published steps: the image of Park et al. (1998), the stacking of several shots on the same receivers (Neducza, 2007), a receiver window that moves along the line (Socco et al., 2009), and the result placed at the centre of the receivers (Luo et al., 2009).
 
 ### CMPCC
 
 CMPCC stands for common-midpoint cross-correlation.
 
-1. In each shot, correlate every pair of receivers that lies on one side of the source and has an allowed offset and spacing. The correlation keeps the phase difference between the two receivers and drops the shape of the source.
+1. In each shot, correlate every pair of receivers that lies on one side of the source and has an allowed offset and spacing. The correlation keeps the phase difference between the two receivers and removes the phase of the source.
 2. Group the pairs of all shots by midpoint, within the bin width.
-3. In each group, add up the correlations of pairs with the same spacing. The amplitude is removed first, so every pair counts the same.
+3. In each group, add up the correlations of pairs with the same spacing. The amplitudes are kept, as in the paper, so clear, strong pairs count more than weak ones. *Remove amplitude first* makes every pair count the same.
 4. Order the sums by spacing. The result looks like a shot gather, with spacing in place of offset.
 5. Make its phase-shift image, where $x_n$ is the spacing, and pick the curve.
 6. Place the result at the midpoint.
 
-**Good to know:** midpoints near the ends of the line have fewer pairs and shots.
+**Good to know:** midpoints near the ends of the line have fewer pairs and shots. One loud bad trace or a strong wave of another kind can lead the sum, so mark bad traces first, and compare with *Remove amplitude first* where the picks look uncertain.
 
-**Reference:** Hayashi and Suzuki (2004).
+**What differs from the paper:** the procedure is that of Hayashi and Suzuki (2004), read in full. The app adds or changes the following:
+
+| Step | Paper | App |
+| --- | --- | --- |
+| Midpoint | Pairs with a common midpoint. Its figures show every spacing, which needs neighbouring midpoints together | A bin, 2 receiver spacings wide by default. Set 1 receiver spacing to come closest to the paper |
+| Pairs | Every pair of the spread | Limits on offset and spacing, so that long pairs do not blur sideways change |
+| Shots | Off one end of the spread | Shots on both sides of the pair |
+| Picking | Largest amplitude at each frequency | Follows the ridge, so a pick cannot jump to another wave |
+| Vs | Least squares with 15 layers | The inversion shared by all methods |
+
+The [knowledge base](docs/knowledge_base.md#cmpcc) gives the reasons and the test results.
+
+**Reference:** Hayashi and Suzuki (2004). Limiting long spacings to sharpen the result is an idea of Ikeda et al. (2013).
 
 ### Two-station CWTCC
 
@@ -199,21 +215,26 @@ CWTCC stands for continuous wavelet transform cross-coherence. A cross-coherence
 
 ### From the curve to Vs
 
-The three methods share the inversion. evodcinv searches for layered models whose calculated curve fits the picks, and every model that fits within the error is then sampled evenly (Goodman and Weare, 2010). The profile is the median of these models. The depth limit is half the longest wavelength used (Foti et al., 2018).
+The three methods share the inversion. evodcinv searches for layered models with a competitive particle swarm (Luu et al., 2018). disba calculates their curves with the matrix method of Dunkin (1965), taken from Computer Programs in Seismology (Herrmann, 2013). Every model that fits within the error is then sampled evenly (Goodman and Weare, 2010; ter Braak, 2006). The profile is the median of these models. The depth limit is half the longest wavelength used (Foti et al., 2018).
 
 ### References
 
+- Dunkin, J. W. (1965). [Computation of modal solutions in layered, elastic media at high frequencies](https://doi.org/10.1785/BSSA0550020335). *Bulletin of the Seismological Society of America*, 55(2), 335–358.
 - Foti, S., et al. (2018). [Guidelines for the good practice of surface wave analysis: a product of the InterPACIFIC project](https://doi.org/10.1007/s10518-017-0206-7). *Bulletin of Earthquake Engineering*, 16(6), 2367–2420.
 - Goodman, J., and Weare, J. (2010). [Ensemble samplers with affine invariance](https://doi.org/10.2140/camcos.2010.5.65). *Communications in Applied Mathematics and Computational Science*, 5(1), 65–80.
 - Hayashi, K., and Suzuki, H. (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://doi.org/10.1071/EG04007). *Exploration Geophysics*, 35(1), 7–13.
+- Herrmann, R. B. (2013). [Computer Programs in Seismology: an evolving tool for instruction and research](https://doi.org/10.1785/0220110096). *Seismological Research Letters*, 84(6), 1081–1088.
 - Holschneider, M., Diallo, M. S., Kulesh, M., Ohrnberger, M., Lück, E., and Scherbaum, F. (2005). [Characterization of dispersive surface waves using continuous wavelet transforms](https://doi.org/10.1111/j.1365-246X.2005.02787.x). *Geophysical Journal International*, 163(2), 463–478.
-- Ikeda, T., and Tsuji, T. (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). *Geophysics*, 85, EN17–EN28.
+- Ikeda, T., Tsuji, T., and Matsuoka, T. (2013). [Window-controlled CMP crosscorrelation analysis for surface waves in laterally heterogeneous media](https://doi.org/10.1190/geo2013-0010.1). *Geophysics*, 78(6), EN95–EN105.
+- Ikeda, T., and Tsuji, T. (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). *Geophysics*, 85(1), EN17–EN28.
 - Luo, Y., Xia, J., Liu, J., Xu, Y., and Liu, Q. (2009). [Research on the middle-of-receiver-spread assumption of the MASW method](https://doi.org/10.1016/j.soildyn.2008.01.009). *Soil Dynamics and Earthquake Engineering*, 29(1), 71–79.
+- Luu, K., Noble, M., Gesret, A., Belayouni, N., and Roux, P.-F. (2018). [A parallel competitive Particle Swarm Optimization for non-linear first arrival traveltime tomography and uncertainty quantification](https://doi.org/10.1016/j.cageo.2018.01.016). *Computers & Geosciences*, 113, 81–93.
 - Neducza, B. (2007). [Stacking of surface waves](https://doi.org/10.1190/1.2431635). *Geophysics*, 72(2), V51–V58.
 - Park, C. B., Miller, R. D., and Xia, J. (1998). [Imaging dispersion curves of surface waves on multi-channel record](https://doi.org/10.1190/1.1820161). *SEG Technical Program Expanded Abstracts*, 1377–1380.
 - Socco, L. V., Boiero, D., Foti, S., and Wisén, R. (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). *Geophysics*, 74(6), G35–G45.
+- ter Braak, C. J. F. (2006). [A Markov Chain Monte Carlo version of the genetic algorithm Differential Evolution: easy Bayesian computing for real parameter spaces](https://doi.org/10.1007/s11222-006-8769-1). *Statistics and Computing*, 16(3), 239–249.
 
-The [knowledge base](docs/knowledge_base.md#13-references) lists further reading and says how far each source was checked.
+The [knowledge base](docs/knowledge_base.md#13-references) lists further reading and says how far each source was checked. [HANDOFF.md](HANDOFF.md) sums up the project and every reference behind it.
 
 ## How the numbers are made
 
@@ -223,6 +244,8 @@ The [knowledge base](docs/knowledge_base.md#13-references) lists further reading
 | Smooth curve | Penalised least squares along log frequency, weighted by the uncertainty. The line goes into the inversion, the picks stay. |
 | Smooth image | A light blur for viewing, snapping and tracking. Automatic picks come from the original image. |
 | Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
+| Smoothed section | A light blur over about one profile distance and a tenth of the depth, for display only. It hides sharp steps, so look at the section without it as well. |
+| Vs before inversion | Each picked phase velocity at a third of its wavelength. A rough guide only, and the inversion does not start from it. Ikeda and Tsuji (2020) build their starting model with a one-third wavelength transform. |
 | Filled picks | Wavelength between two receiver spacings and the zone length (Common Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
 | Depth limit | Half the longest wavelength used |
@@ -230,7 +253,7 @@ The [knowledge base](docs/knowledge_base.md#13-references) lists further reading
 
 ## When to use the filters
 
-All methods use only the phase of each frequency, not its amplitude. Two-station CWTCC also uses the arrival time, to keep other waves out. This decides which filters matter:
+All methods measure velocity from the phase, not the amplitude. In CMPCC the amplitude also sets how much each pair counts, and Two-station CWTCC uses the arrival time to keep other waves out. This decides which filters matter:
 
 | Filter | Effect on the dispersion curve |
 | --- | --- |
@@ -240,7 +263,7 @@ All methods use only the phase of each frequency, not its amplitude. Two-station
 | AGC | Lifts noise as well as signal and seldom helps |
 | Mute | Removes other waves where they are separate in time. Too narrow a mute harms the low frequencies. |
 
-The tools follow the trace editor of ZondST2D. First-arrival picking, amplitude collection and reflection tools are left out, because they serve refraction and reflection work. Gain per trace is left out because it cannot change a result that uses only the phase.
+The tools follow the trace editor of ZondST2D. First-arrival picking, amplitude collection and reflection tools are left out, because they serve refraction and reflection work. Gain per trace is left out because it does not change the phase. In CMPCC, *Remove amplitude first* evens out the traces instead.
 
 ## Limits of this version
 
@@ -261,5 +284,7 @@ The tools follow the trace editor of ZondST2D. First-arrival picking, amplitude 
 The libraries are listed in `pyproject.toml` and fixed to exact versions in `uv.lock`. `uv add name` adds one, `uv lock --upgrade` moves to newer versions.
 
 Every change is written in [CHANGELOG.md](CHANGELOG.md).
+
+[HANDOFF.md](HANDOFF.md) is the place to start for someone taking over: what has been prepared, what is still open, and all references.
 
 The [knowledge base](docs/knowledge_base.md) holds the decisions, methods, test results, lessons, open questions and references behind the app.

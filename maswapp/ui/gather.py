@@ -1,6 +1,7 @@
 """Drawing of a shot gather, used by the preprocessing and dispersion pages."""
 import numpy as np
 import pyqtgraph as pg
+from PySide6.QtCore import Qt
 
 from ..core.preprocess import cone
 from . import style
@@ -12,12 +13,12 @@ def positions(s):
     return (s.rx, True) if ok else (np.arange(1.0, len(s.data) + 1), False)
 
 
-def wiggles(plot, x, t, d, width, colour):
+def wiggles(plot, x, t, d, width, colour, line=1):
     """Traces d (n, nt), scaled to a peak of 1, drawn downwards at x as one item."""
     xs = x[:, None] + d * width
     join = np.ones(xs.shape, np.int32)
     join[:, -1] = 0
-    plot.addItem(pg.PlotCurveItem(xs.ravel(), np.tile(t, len(xs)), connect=join.ravel(), pen=pg.mkPen(colour, width=1)))
+    plot.addItem(pg.PlotCurveItem(xs.ravel(), np.tile(t, len(xs)), connect=join.ravel(), pen=pg.mkPen(colour, width=line)))
 
 
 def scaled(d, whole=False):
@@ -28,9 +29,10 @@ def scaled(d, whole=False):
     return np.divide(d, top, out=np.zeros_like(d), where=top > 0)
 
 
-def draw(plot, s, d, p, tmax, gain=1.5, density=False, used=None, whole=False, over=None):
+def draw(plot, s, d, p, tmax, gain=1.5, density=False, used=None, whole=False, over=None, at=None):
     """One record. d: its traces to show. p: ImageSettings, for the mute lines, or None to leave them out.
-    used: channels to stress, the others are drawn faint. over: traces of a second record, drawn on top in blue."""
+    used: channels to stress, the others are drawn faint. over: traces of a second record, drawn on top in blue.
+    at: position of the 1D profile made from this record: a blue dashed line, and the nearest live trace in blue."""
     plot.clear()
     x, placed = positions(s)
     plot.setLabel("bottom", "Position along the line (m)" if placed else "Channel (no positions yet)")
@@ -54,6 +56,12 @@ def draw(plot, s, d, p, tmax, gain=1.5, density=False, used=None, whole=False, o
                         (~s.dead & stress & s.flip, style.ORANGE)):
             if mask.any():
                 wiggles(plot, x[mask], t, d[mask], gap, c)
+    if at is not None and placed:
+        plot.addItem(pg.InfiniteLine(at, angle=90, pen=pg.mkPen(style.BLUE, width=1.5, style=Qt.DashLine)))
+        away = np.where(s.dead, np.inf, np.abs(x - at))
+        k = int(away.argmin())
+        if away[k] <= 1.01 * gap and not density:
+            wiggles(plot, x[k:k + 1], t, d[k:k + 1], gap, style.BLUE, 2.5)
     if over is not None:
         wiggles(plot, x, t, np.clip(scaled(over[:, keep], whole) * gain * 0.5, -1, 1), gap, style.BLUE)
     lo, hi = x.min(), x.max()

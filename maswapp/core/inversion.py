@@ -1,8 +1,11 @@
 """1D inversion behind one function, so that the engine can be replaced.
 
-An engine takes (freqs, c, error, depth, settings) in Hz, m/s and m, and returns
+An engine takes (freqs, c, error, depth, settings, report) in Hz, m/s and m, and returns
 (z, vs, curves, misfit): depths (nz,), accepted profiles (models, nz), their calculated
 curves (models, nf), best first, and the best misfit. Add a new engine to ENGINES.
+
+While it works it may call report(said, z, vs, curve), if given: what it is doing, the depths, the Vs
+found so far as (1, nz) or as (3, nz) for the 16, 50 and 84% values, and its curve (nf,) or None.
 """
 import contextlib
 import hashlib
@@ -16,7 +19,10 @@ from .sample import spread
 from .smooth import smooth_curve
 
 
-def evodcinv_engine(freqs, c, error, depth, s):
+POPULATION = 20     # models per step of the search
+
+
+def evodcinv_engine(freqs, c, error, depth, s, report=None):
     """Global search with evodcinv (CPSO), then even sampling of everything that fits as well.
 
     max_drop is the largest fall of Vs from one layer to the next. Without it the search also
@@ -56,10 +62,39 @@ def evodcinv_engine(freqs, c, error, depth, s):
         y = None if falls(x) else curve(x)
         return np.inf if y is None else np.sqrt((((y - c) / error) ** 2).mean())
 
-    x0 = np.random.default_rng(s.seed).uniform(low, high, (20, len(low)))
+    z = np.arange(0.25, depth, 0.5)
+
+    def layered(models):
+        """Vs in m/s at the depths z, one row per model."""
+        base = np.cumsum(models[:, :k - 1], axis=1) * 1e3
+        return np.array([m[k - 1:2 * k - 1][np.searchsorted(b, z, side="right")] for m, b in zip(models, base)]) * 1e3
+
+    # evodcinv has no hook for its progress, but it calls these two for each model, in this order
+    tried, now, best, best_y = 0, None, (np.inf, None), None
+
+    def told():
+        if report and best[1] is not None:
+            report(f"Searching: {tried} models tried, best misfit {best[0]:.2f}", z, layered(best[1][None]), best_y)
+
+    def drop(x):
+        nonlocal tried, now
+        if tried and tried % POPULATION == 0:
+            told()
+        tried, now = tried + 1, x
+        return np.inf if falls(x) else 0.0
+
+    def rmse(r):
+        nonlocal best, best_y
+        m = np.sqrt((r ** 2).mean())
+        if m < best[0]:
+            best, best_y = (m, now.copy()), np.empty(len(t))
+            best_y[o] = (c + r * error) * 1e3
+        return m
+
+    x0 = np.random.default_rng(s.seed).uniform(low, high, (POPULATION, len(low)))
     x0[:, k - 1:2 * k - 1].sort(axis=1)
-    model.configure(optimizer="cpso", misfit="rmse", dc=0.002, extra_terms=[lambda x: np.inf if falls(x) else 0.0],
-                    optimizer_args=dict(popsize=20, maxiter=s.iterations, seed=s.seed, x0=x0))
+    model.configure(optimizer="cpso", misfit=rmse, dc=0.002, extra_terms=[drop],
+                    optimizer_args=dict(popsize=POPULATION, maxiter=s.iterations, seed=s.seed, x0=x0))
     # evodcinv's progress bar keeps the stream it found at import, which is missing without a console
     progress.Infinite.file = io.StringIO()
     with contextlib.redirect_stdout(io.StringIO()):
@@ -67,17 +102,15 @@ def evodcinv_engine(freqs, c, error, depth, s):
     found, mis = np.asarray(res.models), np.asarray(res.misfits)
     ratio = (found[:, :, 1] / found[:, :, 2]) ** 2
     found = np.column_stack([found[:, :-1, 0], found[:, :, 2], (ratio - 2) / (2 * ratio - 2)])
-    best, limit = found[mis.argmin()], max(1.0, 1.5 * mis.min())
-    models = spread(misfit, found[mis <= limit], low, high, limit, s.seed)
-
-    z = np.arange(0.25, depth, 0.5)
-    base = np.cumsum(models[:, :k - 1], axis=1) * 1e3
-    profiles = np.array([m[k - 1:2 * k - 1][np.searchsorted(b, z, side="right")] for m, b in zip(models, base)]) * 1e3
+    top, limit = found[mis.argmin()], max(1.0, 1.5 * mis.min())
+    told()
+    models = spread(misfit, found[mis <= limit], low, high, limit, s.seed, report and (lambda n, of, p: report(
+        f"Sampling the models that fit: step {n} of {of}", z, np.percentile(layered(p), [16, 50, 84], axis=0), best_y)))
     fit = np.full((1, len(t)), np.nan)
-    y = curve(best)
+    y = curve(top)
     if y is not None:
         fit[0, o] = y * 1e3
-    return z, profiles, fit, float(mis.min())
+    return z, layered(models), fit, float(mis.min())
 
 
 ENGINES = {"evodcinv": evodcinv_engine}
@@ -89,6 +122,18 @@ def curve(project, pos):
     c = pos.curve
     ok = reliable(project.freqs, c.pick, project.spacing, project.length)
     return smooth_curve(project.freqs, np.where(ok, c.pick, np.nan), errors(project, c), project.invert.curve_smoothing)
+
+
+def from_picks(project, pos):
+    """1D Vs read straight off the curve, before any inversion: (depth, Vs), shallow first.
+
+    The one-third wavelength transform: each phase velocity is put, as it is, at a third of its
+    wavelength. A rough guide only. The search does not start from it."""
+    v = curve(project, pos)
+    ok = np.isfinite(v)
+    z = v[ok] / project.freqs[ok] / 3
+    o = np.argsort(z)
+    return z[o], v[ok][o]
 
 
 def errors(project, c):
@@ -115,10 +160,16 @@ def key(project, pos):
     return _hash((2, astuple(project.invert)), depth, project.freqs[ok], v[ok], error[ok])
 
 
-def run(freqs, inp, settings, key):
-    """One position with an engine from ENGINES."""
+def run(freqs, inp, settings, key, report=None):
+    """One position with an engine from ENGINES. report: see Step in tasks.py."""
     v, ok, error, depth = inp
-    z, vs, curves, misfit = ENGINES[settings.engine](freqs[ok], v[ok], error[ok], depth, settings)
+
+    def told(said, z, vs, y):
+        whole = np.full(len(freqs), np.nan)
+        if y is not None:
+            whole[ok] = y
+        report(said, z, vs, whole)
+    z, vs, curves, misfit = ENGINES[settings.engine](freqs[ok], v[ok], error[ok], depth, settings, report and told)
     fit = np.full((len(curves), len(freqs)), np.nan)
     fit[:, ok] = curves
     return Profile(z, vs, fit, misfit, key, float((v[ok] / freqs[ok]).max() / 2))

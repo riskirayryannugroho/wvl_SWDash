@@ -4,7 +4,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from maswapp.core import geometry, imaging, importers, line, methods as m, preprocess, section, synth, tasks, twostation
+from maswapp.core import geometry, imaging, importers, inversion, line, methods as m, preprocess, section, synth, tasks, twostation
 from maswapp.core.demo import demo_project
 from maswapp.core.project import METHODS, Project, Shot
 
@@ -42,6 +42,68 @@ def test_pair_count():
     f = np.array([20.0])
     ln = line.Line(f, np.arange(24.0), np.array([-5.0]), np.ones((1, 24, 1), complex), np.ones((1, 24), bool))
     assert m.cmpcc_gathers(ln, 11.5, 100, 100, 0, 1e3)[2].sum() == 276
+
+
+def test_cmpcc_follows_the_paper():
+    """Steps 1 to 5 of Hayashi and Suzuki (2004) done literally in the time domain: correlate every pair, stack equal
+    spacings that share the midpoint, transform. cmpcc_gathers() does the same with spectra."""
+    p = flat(noise=0.5, shots=[-5.0, -9.0], nr=24)
+    ln = line.build(p)
+    got, sp, n, _ = m.cmpcc_gathers(ln, 11.5, 0, 100, 0, 1e3)
+    nt, dt = p.shots[0].data.shape[1], p.shots[0].dt
+    lag = np.arange(1 - nt, nt) * dt
+    wave = np.exp(-2j * np.pi * lag[:, None] * ln.freqs)
+    assert sp.tolist() == list(range(1, 24, 2)) and (n == 1).all()       # one midpoint gives every other spacing
+    for k, d in enumerate(sp.astype(int)):
+        i, j = (23 - d) // 2, (23 + d) // 2
+        stack = sum(np.correlate(s.signal()[j], s.signal()[i], "full") for s in p.shots)
+        want = stack @ wave * dt ** 2
+        assert np.allclose(got[:, k].sum(axis=0), want, atol=1e-6 * np.abs(want).max())
+    # neighbouring midpoints half a spacing apart fill in the other spacings, as in figures 8 and 10 of the paper
+    assert m.cmpcc_gathers(ln, 11.5, 1, 100, 0, 1e3)[1].tolist() == list(range(1, 24))
+
+
+def test_strong_shot_leads_the_stack(base):
+    """Amplitudes are kept unless `whiten` is on: records of noise alone then do little harm."""
+    p = copy.deepcopy(base)
+    rng = np.random.default_rng(3)
+    for s in p.shots[::2]:
+        s.data = (1e-3 * np.abs(s.data).max() * rng.standard_normal(s.data.shape)).astype(np.float32)
+    p.image.bin_width = 1.0
+    f, kept = curves(p)
+    miss = lambda c: np.median(np.abs(c.pick / synth.curve(synth.LEFT, f) - 1))
+    p.image.whiten = True
+    f, removed = curves(p)
+    assert miss(kept["cmpcc"]) < 0.01 and miss(kept["cmpcc"]) < miss(removed["cmpcc"])
+    assert np.array_equal(kept["zone"].pick, removed["zone"].pick)
+
+
+def test_older_files_keep_their_images(tmp_path):
+    """Before format 5 the amplitude was always removed. Such results open up to date and stay as they were made."""
+    import json
+    import zipfile
+    p = demo_project()
+    p.method, p.image.step, p.image.resamples, p.image.whiten = "cmpcc", 36.0, 3, True
+    tasks.apply_images(p, tasks.make_images(p))
+    new, old = str(tmp_path / "new.swd"), str(tmp_path / "old.swd")
+    p.save(new)
+    with zipfile.ZipFile(new) as a, zipfile.ZipFile(old, "w") as b:
+        for n in a.namelist():
+            d = a.read(n)
+            if n == "project.json":
+                meta = json.loads(d)
+                meta["format"] = 4
+                del meta["image"]["whiten"], meta["results"]["cmpcc"]["made_with"]["whiten"]
+                d = json.dumps(meta)
+            b.writestr(n, d)
+    q = Project.load(old)
+    assert q.image.whiten and q.made_with["whiten"] and not q.images_stale
+    q.image.whiten = False
+    assert q.images_stale
+    q.method = "zone"
+    key = q.current_images_key()
+    q.image.whiten = True
+    assert q.current_images_key() == key
 
 
 def test_roll_along_mixed_sampling_and_delay(base):
@@ -313,6 +375,48 @@ def test_interpolated_section():
     assert np.isnan(section.grid(p)[2][:, 2]).all()
     del p.positions[1:]
     assert np.isfinite(section.between(p)[2]).any()
+
+
+def test_smoothed_section():
+    """Blurs what is there, keeps blanks blank and an even section even."""
+    x, z = np.arange(0, 40, 4.0), np.arange(0.25, 10, 0.5)
+    v = np.full((len(z), len(x)), 200.0)
+    v[12:, 3] = np.nan
+    assert np.allclose(section.smooth(x, z, v, 4.0), v, equal_nan=True)
+    v[:, 5:] = 300
+    s = section.smooth(x, z, v, 4.0)
+    assert np.array_equal(np.isnan(s), np.isnan(v)) and 200 < s[0, 4] < 250 < s[0, 5] < 300
+    assert np.isnan(section.smooth(x, z, v * np.nan, 4.0)).all()
+
+
+@pytest.fixture(scope="module")
+def imaged():
+    p = demo_project()
+    p.image.step, p.image.resamples = 24.0, 5
+    tasks.apply_images(p, tasks.make_images(p))
+    return p
+
+
+def test_vs_before_inversion(imaged):
+    """Each usable phase velocity stands at a third of its wavelength."""
+    z, v = inversion.from_picks(imaged, imaged.positions[0])
+    c, ok = inversion.inputs(imaged, imaged.positions[0])[:2]
+    assert len(z) == ok.sum() and (np.diff(z) >= 0).all()
+    assert np.allclose(np.sort(c[ok] / imaged.freqs[ok] / 3), z) and np.allclose(np.sort(c[ok]), np.sort(v))
+
+
+def test_inversion_reports_its_steps(imaged):
+    """Watching changes nothing in the result, the best model only gets better, and the last news is the profile."""
+    news = []
+    seen = tasks.make_profiles(imaged, only=[0], live=lambda i, now: news.append((i, now)), first=0)
+    plain = tasks.make_profiles(imaged, only=[0])
+    assert np.array_equal(seen[0].vs, plain[0].vs) and seen[0].misfit == plain[0].misfit
+    assert {i for i, _ in news} == {0} and news[-1][1] is seen[0]
+    steps = [now for _, now in news[:-1]]
+    fits = [float(s.said.split()[-1]) for s in steps if s.said.startswith("Searching")]
+    assert len(fits) > 2 and fits == sorted(fits, reverse=True)
+    assert all(s.vs.shape in ((1, len(s.z)), (3, len(s.z))) and len(s.fit) == len(imaged.freqs) for s in steps)
+    assert len(tasks.make_profiles(imaged, only=[0], live=lambda *_: None)) == 1
 
 
 def test_opens_format_1(tmp_path):

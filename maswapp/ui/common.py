@@ -20,6 +20,7 @@ class State(QObject):
     images = Signal()           # new images and picks
     picks = Signal(int)         # picks of one position
     profiles = Signal()         # new inversion results
+    step = Signal(object)       # (position, its state) while the inversion runs, None when it ends
     selected = Signal(int)      # position shown on the dispersion and section pages
     shot = Signal(int)          # record shown
 

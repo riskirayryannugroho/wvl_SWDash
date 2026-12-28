@@ -1,8 +1,9 @@
 """Imaging and inversion on several processor cores, with progress and cancelling."""
 import multiprocessing
 import os
-from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import asdict, replace
+import queue
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from dataclasses import asdict, dataclass, replace
 
 import numpy as np
 
@@ -14,7 +15,16 @@ from .project import Results, TITLES
 for _name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
     os.environ.setdefault(_name, "1")
 
-_LINE = _WIDE = _WAVELETS = None
+_LINE = _WIDE = _WAVELETS = _NEWS = None
+
+
+@dataclass
+class Step:
+    """What the inversion of one position has found so far."""
+    said: str
+    z: np.ndarray       # depths, m
+    vs: np.ndarray      # (1, nz) the best model yet, or (3, nz) the 16, 50 and 84% values of the models that fit
+    fit: np.ndarray     # its curve at the frequencies of the project; NaN outside the band
 
 
 def _start(line, wide=None, p=None):
@@ -36,29 +46,45 @@ def _map(args):
     return twostation.tomography(*args)
 
 
+def _listen(news):
+    global _NEWS
+    _NEWS = news
+    news.cancel_join_thread()       # news nobody reads any more must not keep a finished process alive
+
+
 def _invert(args):
-    return inversion.run(*args)
+    i, *args = args
+    return inversion.run(*args, report=_NEWS and (lambda *a: _NEWS.put((i, Step(*a)))))
 
 
 def cores():
     return max(1, min(8, (os.cpu_count() or 2) - 1))
 
 
-def _pool(n, *start):
-    # "spawn" behaves the same on Windows, macOS and Linux, and is safe beside Qt's threads
-    return ProcessPoolExecutor(min(cores(), max(n, 1)), multiprocessing.get_context("spawn"), _start, start or (None,))
+# "spawn" behaves the same on Windows, macOS and Linux, and is safe beside Qt's threads
+_SPAWN = multiprocessing.get_context("spawn")
 
 
-def _run(pool, fn, jobs, progress, cancelled):
+def _pool(n, *start, prepare=_start):
+    return ProcessPoolExecutor(min(cores(), max(n, 1)), _SPAWN, prepare, start or (None,))
+
+
+def _run(pool, fn, jobs, progress, cancelled, watch=lambda finished: None):
+    """watch: called about ten times a second with the (job number, result) that came in since the last call."""
     out = [None] * len(jobs)
     with pool:
         todo = {pool.submit(fn, j): i for i, j in enumerate(jobs)}
-        for n, done in enumerate(as_completed(todo), 1):
+        while todo:
+            finished = []
+            for done in wait(todo, 0.1, FIRST_COMPLETED).done:
+                i = todo.pop(done)
+                out[i] = done.result()
+                finished.append((i, out[i]))
+                progress(len(jobs) - len(todo), len(jobs))
             if cancelled():
                 pool.shutdown(wait=False, cancel_futures=True)
                 return None
-            out[todo[done]] = done.result()
-            progress(n, len(jobs))
+            watch(finished)
     return out
 
 
@@ -102,8 +128,11 @@ def apply_images(project, result):
     project.results[project.method] = result
 
 
-def make_profiles(project, only=None, progress=lambda a, b: None, cancelled=lambda: False):
-    """Invert every curve (or the positions in `only`). Returns {position: Profile}."""
+def make_profiles(project, only=None, progress=lambda a, b: None, cancelled=lambda: False, live=None, first=None):
+    """Invert every curve (or the positions in `only`). Returns {position: Profile}.
+
+    live(position, Step or finished Profile): called with the latest state of each position being
+    inverted, about ten times a second. first: the position to start with."""
     bad = project.invert.problems()
     if bad:
         raise ValueError(" ".join(bad))
@@ -111,8 +140,28 @@ def make_profiles(project, only=None, progress=lambda a, b: None, cancelled=lamb
     where = [i for i, v in inp.items() if v[1].sum() >= 8]
     if not where:
         raise ValueError("No curve has the 8 usable picks an inversion needs.")
-    jobs = [(project.freqs, inp[i], project.invert, inversion.key(project, project.positions[i])) for i in where]
-    out = _run(_pool(len(where)), _invert, jobs, progress, cancelled)
+    where.sort(key=lambda i: i != first)
+    jobs = [(i, project.freqs, inp[i], project.invert, inversion.key(project, project.positions[i])) for i in where]
+    if live is None:
+        out = _run(_pool(len(where)), _invert, jobs, progress, cancelled)
+    else:
+        news, over = _SPAWN.Queue(), set()
+
+        def watch(finished):
+            latest = {}
+            while True:
+                try:
+                    i, step = news.get_nowait()
+                except queue.Empty:
+                    break
+                latest[i] = step
+            latest.update((where[n], profile) for n, profile in finished)
+            for i, state in latest.items():
+                if i not in over:           # news can arrive after the result
+                    live(i, state)
+            over.update(where[n] for n, _ in finished)
+        out = _run(_pool(len(where), news, prepare=_listen), _invert, jobs, progress, cancelled, watch)
+        news.close()
     return None if out is None else dict(zip(where, out))
 
 

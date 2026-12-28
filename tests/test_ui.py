@@ -216,6 +216,9 @@ def test_input_gather(win):
     names = [page.input.itemText(i) for i in range(page.input.count())]
     assert names[0] == "demo 09, source at 29.5 m" and len(names) == p_count(win)
     assert "receivers in the zone" in page.traces.plotItem.titleLabel.text
+    assert f"{win.state.project.positions[0].x:g} m" in page.where.text()
+    blue = [c for c in page.traces.plotItem.curves if c.opts["pen"].color().name() == style.BLUE]
+    assert len(blue) == 1 and abs(np.median(blue[0].xData) - win.state.project.positions[0].x) <= 0.5
     first = page.input.currentIndex()
     page._next(1)
     assert page.input.currentIndex() == first + 1
@@ -256,9 +259,34 @@ def test_profiles_toggle(win):
     page, p = win.section_page, win.state.project
     win.tabs.setCurrentWidget(page)
     win.state.select(0)
+    names = lambda: [i.name() for i in page.prof.plotItem.listDataItems()]
+    page._fresh()
+    x = f"{p.positions[0].x:g} m"
+    assert list(page.on) == [0] and names() == [f"{x}, before"] and "not inverted yet" in page.facts.text()
+    said = []
+    look = lambda news: said.append((page.live and page.live[0], page.facts.text(), names()))
+    win.state.step.connect(look)
     win.invert(None)
     wait(win)
-    assert list(page.on) == [0]
+    win.state.step.disconnect(look)
+    watched = [i for i, *_ in said if i is not None]
+    from_here = watched[watched.index(0):]                          # the chosen position is followed until it is done
+    assert set(from_here[:from_here.count(0)]) == {0} and any("best model so far" in n for *_, n in said) and any("finished" in t for _, t, _ in said)
+    assert page.live is None and list(page.on) == [0] and names() == [f"{x}, before", x]
+    page.before.setChecked(False)
+    assert names() == [x]
+    page.before.setChecked(True)
+    page.after.setChecked(False)
+    assert names() == [f"{x}, before"]
+    page.after.setChecked(True)
+
+    raw = page.cells.rect
+    for box, word in ((page.blend, "interpolated"), (page.smooth, "smoothed")):
+        for on in (True, False):
+            box.setChecked(on)
+            assert (word in page.sec.titleLabel.text) == on
+    page.blend.setChecked(True)
+    assert page.cells.rect == raw
     view = page.sec.vb
 
     def click(i):

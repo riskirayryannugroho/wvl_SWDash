@@ -3,15 +3,16 @@
 A global search crowds its models around the best one, so their spread is far too narrow. Here a
 group of walkers starts from models the search accepted, and moves through everything with a
 misfit below the limit, every such model being equally likely (stretch moves of Goodman and
-Weare, 2010, mixed with differential moves).
+Weare, 2010, mixed with differential moves in the manner of ter Braak, 2006).
 """
 import numpy as np
 
 WALKERS, STEPS, KEEP = 48, 200, 400
 
 
-def spread(misfit, start, low, high, limit, seed):
-    """misfit(x) of one parameter vector; start: accepted vectors. Returns up to KEEP vectors."""
+def spread(misfit, start, low, high, limit, seed, report=None):
+    """misfit(x) of one parameter vector; start: accepted vectors. Returns up to KEEP vectors.
+    report(step, steps, walkers) is called after each step, if given."""
     rng = np.random.default_rng(seed)
     n = start.shape[1]
     inside = lambda x: (x >= low).all() and (x <= high).all() and misfit(x) <= limit
@@ -38,5 +39,7 @@ def spread(misfit, start, low, high, limit, seed):
                     p[i] = x
         if step >= STEPS // 3:              # the first third still remembers the start
             kept.append(p.copy())
+        if report:
+            report(step + 1, STEPS, p)
     kept = np.concatenate(kept)
     return kept[np.linspace(0, len(kept) - 1, KEEP).astype(int)]

@@ -52,12 +52,16 @@ def zone_stack(images, weights=None):
 
 # ---- CMPCC (Hayashi and Suzuki 2004) -------------------------------------------------------
 
-def cmpcc_gathers(line, centre, bin_width, max_spacing, min_off, max_off, whiten=True):
+def cmpcc_gathers(line, centre, bin_width, max_spacing, min_off, max_off, whiten=False):
     """Correlations of trace pairs whose midpoint is in the bin, summed per spacing, per shot.
 
     Returns gathers (shots, spacings, nf), spacings, pair counts (shots, spacings), signs.
     Each pair is oriented away from its shot, so its phase is k x spacing whichever side
     the shot is on. Pairs that straddle the shot are not used.
+
+    As in the paper, the traces keep their amplitude, so within one spacing a strong pair counts
+    more than a weak one. `whiten` removes it first, which makes every pair and frequency equal.
+    Adding up spectra is the same as the paper's stacking in the time domain.
     """
     rx = line.rx
     i, j = np.triu_indices(len(rx), 1)

@@ -18,7 +18,7 @@ def image_position(line, x, method, p, vels, spacing):
             if (side == k).sum() >= 2:
                 setattr(c, name, m.pick(m.zone_stack(im[side == k]), f, vels, shortest=short))
         return Position(float(x), c)
-    g, sp, n, _ = m.cmpcc_gathers(line, x, p.bin_width, p.max_spacing, p.min_offset, p.max_offset)
+    g, sp, n, _ = m.cmpcc_gathers(line, x, p.bin_width, p.max_spacing, p.min_offset, p.max_offset, p.whiten)
     has = n.sum(axis=1) > 0
     # four different spacings are the least that can define a phase slope with any redundancy
     if has.sum() < p.min_shots or (n.sum(axis=0) > 0).sum() < 4:
@@ -32,7 +32,7 @@ def image_position(line, x, method, p, vels, spacing):
 def cmp_gather(line, x, p):
     """The stacked correlations of one midpoint as traces, ordered by spacing: what CMPCC images.
     Returns spacings (n,), lag times (nt,) and traces (n, nt)."""
-    g, sp, n, _ = m.cmpcc_gathers(line, x, p.bin_width, p.max_spacing, p.min_offset, p.max_offset)
+    g, sp, n, _ = m.cmpcc_gathers(line, x, p.bin_width, p.max_spacing, p.min_offset, p.max_offset, p.whiten)
     fold = n.sum(axis=0)
     keep = fold > 0
     sp, stack = sp[keep], g.sum(axis=0)[keep] / fold[keep][:, None]
