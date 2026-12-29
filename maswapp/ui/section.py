@@ -1,9 +1,9 @@
 """Page 4: inversion, the 2D Vs section, and the 1D profiles, which are switched on and off by clicking."""
 import numpy as np
 import pyqtgraph as pg
-from PySide6.QtCore import QPointF, QRectF, QSignalBlocker, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPicture
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSplitter,
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from ..core import inversion, section
@@ -22,6 +22,7 @@ ROWS = [
     ("iterations", "Steps per run", "", 10, 2000, 10, 0, "")]
 
 
+TABLE = 220         # least height of the table under the section, pixels
 HINT = "Click a column to show or hide its 1D profile."
 
 
@@ -85,7 +86,19 @@ class SectionPage(QWidget):
         self.blend.setToolTip("Display only. The profiles and the exported tables stay as calculated.")
         self.blend.setChecked(True)
         self.smooth = QCheckBox("Smooth section")
-        self.smooth.setToolTip("A light blur over neighbouring profiles and depths. Display only, like the interpolation.")
+        self.smooth.setToolTip("A blur of the drawing. Display only, like the interpolation.")
+        tip = "Standard deviation of the blur. Detail narrower than about twice this fades. 0 = none in this direction."
+        self.along, self.down = number(2, 0, 1000, 0.5, "m", 1), number(0.3, 0, 100, 0.1, "m", 1)
+        self.own_blur = False       # True once the user set the sideways value, so it no longer follows the profile distance
+        self.along.valueChanged.connect(lambda: setattr(self, "own_blur", True))     # before the redraw below
+        blur = QFormLayout()
+        blur.setContentsMargins(20, 0, 0, 0)
+        for text, w in (("Sideways", self.along), ("In depth", self.down)):
+            blur.addRow(text, w)
+            w.setToolTip(tip)
+            w.setEnabled(False)
+            self.smooth.toggled.connect(w.setEnabled)
+            w.valueChanged.connect(lambda: self.draw())
         self.fade = QCheckBox("Fade where uncertain")
         self.fade.setChecked(True)
         self.auto = QCheckBox("Automatic colour range")
@@ -95,8 +108,21 @@ class SectionPage(QWidget):
         r.addWidget(self.lo)
         r.addWidget(self.hi)
         self.elev = QCheckBox("Draw below the ground elevation")
+        self.fill = QCheckBox("Stretch to fill the window")
+        self.scale = number(1, 0.1, 100, 0.5, "×", 1)
+        self.scale.setToolTip("1 = true scale: a metre of depth is as long as a metre along the line.\n2 = depths are drawn twice as large.")
+        shape = QFormLayout()
+        shape.setContentsMargins(0, 0, 0, 0)
+        shape.addRow("Vertical scale", self.scale)
+        v.addLayout(shape)
+        v.addWidget(self.fill)
+        self.fill.toggled.connect(self.scale.setDisabled)
+        self.fill.toggled.connect(lambda: self.draw(rescale=True))
+        self.scale.valueChanged.connect(lambda: self.draw(rescale=True))
         for w in (self.blend, self.smooth, self.fade, self.auto):
             v.addWidget(w)
+            if w is self.smooth:
+                v.addLayout(blur)
             w.toggled.connect(lambda: self.draw())
         v.addLayout(r)
         v.addWidget(self.elev)
@@ -124,6 +150,7 @@ class SectionPage(QWidget):
         self.area.scene().sigMouseClicked.connect(self._click)
         self.area.scene().sigMouseMoved.connect(self._hover)
         self.read = soft(HINT)
+        self.extent = 1.0, 1.0  # metres shown across and down
         self.live = None        # (position, Step or finished Profile) while the inversion runs
         self.on = {}            # position -> colour slot, in the order they were switched on
         self.table = QTableWidget(0, 6)
@@ -133,7 +160,7 @@ class SectionPage(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().hide()
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.table.setFixedHeight(220)
+        self.table.setMinimumHeight(TABLE)
         self.table.itemChanged.connect(self._ticked)
         self.table.currentCellChanged.connect(lambda r, *_: r >= 0 and state.select(r))
 
@@ -166,9 +193,12 @@ class SectionPage(QWidget):
         ml = QVBoxLayout(mid)
         ml.setContentsMargins(0, 0, 0, 0)
         ml.addWidget(self.stale)
-        ml.addWidget(self.area, 1)
+        ml.addWidget(self.area)
         ml.addWidget(self.read)
-        ml.addWidget(self.table)
+        ml.addWidget(self.table, 1)
+        self.mid = mid
+        mid.installEventFilter(self)
+        self.sec.vb.sigResized.connect(lambda _: self._shape())
         split = QSplitter()
         split.addWidget(mid)
         split.addWidget(right)
@@ -191,6 +221,21 @@ class SectionPage(QWidget):
         state.geometry.connect(lambda: self.draw())
         state.selected.connect(self._selected)
         self._reload()
+
+    def eventFilter(self, what, e):
+        if what is self.mid and e.type() == QEvent.Resize:
+            self._shape()
+        return super().eventFilter(what, e)
+
+    def _shape(self):
+        """Give the section the height its scale needs, and the rest of the page to the table."""
+        room = self.mid.height() - TABLE - self.read.height() - (self.stale.height() if self.stale.isVisible() else 0) - 24
+        high, box, (across, deep) = room, self.sec.vb, self.extent
+        if not self.fill.isChecked():
+            around = self.area.height() - box.height()          # title and axis
+            high = min(room, around + max(box.width() * deep / across * self.scale.value(), 60))
+        if abs(high - self.area.height()) > 1:
+            self.area.setFixedHeight(max(int(high), 140))
 
     def _reload(self):
         self.form.load()
@@ -258,6 +303,9 @@ class SectionPage(QWidget):
         self.bar.setColorMap(colours)
         self.bar.setLevels(levels)
         width = p.made_with.get("step", 1.0)
+        if not self.own_blur:
+            with QSignalBlocker(self.along):
+                self.along.setValue(width / 2)
         top = self._ground(x) if up else np.zeros(len(x))
         cx, cv, cs, cw, cd = x, vs, spread, width, 0.5
         if self.blend.isChecked():
@@ -267,7 +315,7 @@ class SectionPage(QWidget):
         else:
             cz = z
         if self.smooth.isChecked() and len(cz):
-            cv, cs = (section.smooth(cx, cz, a, width) for a in (cv, cs))
+            cv, cs = (section.smooth(cx, cz, a, self.along.value(), self.down.value()) for a in (cv, cs))
         fade = 1 - 0.85 * np.clip(np.nan_to_num(cs) / 30, 0, 1) if self.fade.isChecked() else np.ones_like(cv)
         self.cells.set(cx, cw, self._ground(cx) if up else np.zeros(len(cx)), cd, cv, fade, levels, -1 if up else 1, colours)
         how = [t for w, t in ((self.blend, "interpolated"), (self.smooth, "smoothed")) if w.isChecked()]
@@ -278,7 +326,11 @@ class SectionPage(QWidget):
         if rescale and len(x):
             deepest = z[np.isfinite(vs).any(axis=1)].max() + 0.25 if len(have) else p.invert.depth or p.length / 2
             a.setXRange(x[0] - width / 2, x[-1] + width / 2, padding=0.01)
-            a.setYRange(*((top.min() - deepest, top.max()) if up else (0, deepest)), padding=0.03)
+            low, high = (top.min() - deepest, top.max()) if up else (0, deepest)
+            a.setYRange(low, high, padding=0.03)
+            self.extent = 1.02 * (x[-1] - x[0] + width), 1.06 * (high - low)
+            a.setAspectLocked(not self.fill.isChecked(), 1 / self.scale.value())
+            self._shape()
         self._fill_table()
         self._profiles()
 

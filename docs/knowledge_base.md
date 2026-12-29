@@ -36,7 +36,7 @@ Made by Ray on 22 to 24 December 2026.
 | Choice of method | Common Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools of the ZondST2D manual that suit active-shot MASW |
-| Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026) |
+| Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026). The section is at true scale (1:1) unless changed (Ray, 29 December 2026) |
 | Smoothing | The dispersion image and the picked curve can be smoothed. The Vs section can be interpolated and smoothed for display, each with its own switch. There is no smoothing in the inversion for now |
 | Change log | Every change to the app is written in `CHANGELOG.md`, as part of the same work |
 
@@ -177,7 +177,7 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 
 - **Image:** a light Gaussian blur for viewing, snapping and tracking. Automatic picks always use the original image.
 - **Curve:** penalised least squares on slowness, along log frequency, weighted by the uncertainty. Light is 0.5 octave and Strong is 1 octave. The smoothed line is what gets inverted, and the picks are kept.
-- **Section:** linear interpolation between profiles, and a Gaussian blur. The blur has a standard deviation of one profile distance along the line and a tenth of the deepest cell in depth, which is our own choice. Each has its own switch, and both are for display only. The blur also evens out the fading, and it hides sharp steps.
+- **Section:** linear interpolation between profiles, and a Gaussian blur. The blur has its own standard deviation along the line and in depth. They start at half the profile distance and 0.3 m, which is our own choice. The first version used a full profile distance and a tenth of the depth, which Ray found too strong, above all in depth. Each has its own switch, and both are for display only. The blur also evens out the fading, and it hides sharp steps.
 
 ### Inversion
 

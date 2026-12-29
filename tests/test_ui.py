@@ -287,6 +287,27 @@ def test_profiles_toggle(win):
             assert (word in page.sec.titleLabel.text) == on
     page.blend.setChecked(True)
     assert page.cells.rect == raw
+
+    def stretch():                      # length of a metre of depth over a metre along the line, on screen
+        pump(0.2)
+        px, py = page.sec.vb.viewPixelSize()
+        return px / py
+    assert page.scale.value() == 1 and abs(stretch() - 1) < 0.02
+    flat = page.area.height()
+    page.scale.setValue(3)
+    assert abs(stretch() - 3) < 0.05 and page.area.height() > flat
+    page.fill.setChecked(True)
+    assert stretch() > 3 and not page.scale.isEnabled()
+    page.fill.setChecked(False)
+    page.scale.setValue(1)
+    assert abs(stretch() - 1) < 0.02
+    page.smooth.setChecked(True)
+    assert page.along.value() == p.made_with["step"] / 2 and page.down.isEnabled()
+    was = page.along.value()
+    page.along.setValue(5)
+    page.draw()
+    assert page.along.value() == 5 != was
+    page.smooth.setChecked(False)
     view = page.sec.vb
 
     def click(i):

@@ -44,7 +44,7 @@ The app used to remove the amplitude of every trace before correlating. The pape
 ### Added on 28 December 2026
 
 - **Dispersion page:** a blue trace on the shot gather shows where the 1D profile will be.
-- **Vs section page:** 1D Vs before and after inversion, the inversion drawn step by step, and a section that can be interpolated or smoothed.
+- **Vs section page:** 1D Vs before and after inversion, the inversion drawn step by step, and a section that can be interpolated or smoothed. Since 29 December the smoothing is adjustable in each direction, and the section is at true scale (1:1) unless changed.
 
 These change what is shown, not the results.
 

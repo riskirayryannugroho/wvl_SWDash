@@ -127,7 +127,8 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 4. **Vs section.** Click a column, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together.
    - **Before inversion** shows the Vs read straight off the picks (dashed), and **After inversion** the calculated one. Either can be switched off.
    - While the inversion runs, the 1D graph follows it step by step, starting with the chosen position.
-   - **Interpolate between profiles** and **Smooth section** change how the section is drawn, not the results.
+   - **Interpolate between profiles** and **Smooth section** change how the section is drawn, not the results. *Sideways* and *In depth* set how strong the smoothing is.
+   - **Vertical scale** is 1 (true scale) at the start. Raise it to see thin layers, or tick **Stretch to fill the window**.
    - Untick **In section** to leave a profile out. Export the results.
 
 **Export results** writes `dispersion_curves.csv`, `vs_profiles.csv`, `positions.csv`, `settings.json` and `section.png`. A project is one `.swd` file that holds the records, edits, settings and results.
@@ -244,7 +245,7 @@ The [knowledge base](docs/knowledge_base.md#13-references) lists further reading
 | Smooth curve | Penalised least squares along log frequency, weighted by the uncertainty. The line goes into the inversion, the picks stay. |
 | Smooth image | A light blur for viewing, snapping and tracking. Automatic picks come from the original image. |
 | Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
-| Smoothed section | A light blur over about one profile distance and a tenth of the depth, for display only. It hides sharp steps, so look at the section without it as well. |
+| Smoothed section | A blur with a set width (standard deviation, in metres) sideways and in depth, for display only. It hides sharp steps, so look at the section without it as well. |
 | Vs before inversion | Each picked phase velocity at a third of its wavelength. A rough guide only, and the inversion does not start from it. Ikeda and Tsuji (2020) build their starting model with a one-third wavelength transform. |
 | Filled picks | Wavelength between two receiver spacings and the zone length (Common Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
