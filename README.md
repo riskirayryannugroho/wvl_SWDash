@@ -1,6 +1,6 @@
 # WVL SWDash
 
-Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Three methods are available: Common Zone, CMPCC and two-station CWTCC.
+Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Three methods are available: Moving Zone, CMPCC and two-station CWTCC.
 
 ![The app with the Vs section of the demo line](docs/app-section.png)
 
@@ -55,11 +55,11 @@ These two files only start the app. They install nothing and need neither uv nor
 
 ## Choose a method
 
-Pick **Common Zone**, **CMPCC** or **Two-station CWTCC** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
+Pick **Moving Zone**, **CMPCC** or **Two-station CWTCC** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
 
 | Method | How it makes one dispersion image |
 | --- | --- |
-| Common Zone | One image per shot for a fixed group of receivers, normalised and stacked |
+| Moving Zone | One image per shot for a fixed group of receivers, normalised and stacked |
 | CMPCC | Trace pairs are correlated, grouped by midpoint, stacked by spacing, then transformed (Hayashi and Suzuki, 2004) |
 | Two-station CWTCC | A curve is measured between single pairs of receivers in the time-frequency domain, and tomography turns all pairs into one curve per position (Ikeda and Tsuji, 2020) |
 
@@ -69,7 +69,7 @@ Two-station CWTCC is meant for ground that changes along the line. It takes seve
 
 ## Example results
 
-### Demo line with Common Zone
+### Demo line with Moving Zone
 
 A calculated line with 26 shots and 96 receivers, so the true ground is known. It changes at 48 m. Noise is added; reflections and higher modes are not included.
 
@@ -99,7 +99,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 ### Both lines with Two-station CWTCC
 
-**Demo line.** The change at 48 m is sharper than with the other methods. Between 4 and 12 m from it, the typical (median) error of the phase velocity is 0.8%, against 2.2% with Common Zone and 3.9% with CMPCC. The demo line is calculated with the same straight-path rule that the tomography assumes, so expect less on real ground.
+**Demo line.** The change at 48 m is sharper than with the other methods. Between 4 and 12 m from it, the typical (median) error of the phase velocity is 0.8%, against 2.2% with Moving Zone and 3.9% with CMPCC. The demo line is calculated with the same straight-path rule that the tomography assumes, so expect less on real ground.
 
 ![2D Vs section of the demo line with Two-station CWTCC](docs/demo-cwtcc-section.png)
 
@@ -137,7 +137,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 All three methods start from the preprocessed records and end with one dispersion curve per position, which goes into the same inversion. They differ in what they measure and in how they combine the shots.
 
-| | Common Zone | CMPCC | Two-station CWTCC |
+| | Moving Zone | CMPCC | Two-station CWTCC |
 | --- | --- | --- | --- |
 | Measured from | One group of receivers | Pairs of receivers around one midpoint | Every single pair of receivers |
 | Shots are combined by | Adding up images | Adding up correlations | Adding up correlations |
@@ -147,7 +147,7 @@ All three methods start from the preprocessed records and end with one dispersio
 
 ### The phase-shift image
 
-Common Zone and CMPCC turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
+Moving Zone and CMPCC turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
 
 ```math
 A(f, c) = \frac{1}{N}\left|\sum_{n=1}^{N} e^{\,2\pi i f x_n / c}\ \frac{U_n(f)}{|U_n(f)|}\right|
@@ -157,7 +157,7 @@ $U_n$ is the spectrum of trace $n$ and $x_n$ its distance. The sum is largest wh
 
 The curve is picked along the ridge. Picking starts at the clearest frequency and follows the ridge both ways, with at most 12% change of velocity per frequency step. Wavelengths under two receiver spacings are never picked.
 
-### Common Zone
+### Moving Zone
 
 1. Divide the line into zones of a chosen length and step. Zones may overlap.
 2. For each zone, take every shot outside it whose nearest offset is allowed and that has enough live receivers in the zone.
@@ -247,7 +247,7 @@ The [knowledge base](docs/knowledge_base.md#13-references) lists further reading
 | Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
 | Smoothed section | A blur with a set width (standard deviation, in metres) sideways and in depth, for display only. It hides sharp steps, so look at the section without it as well. |
 | Vs before inversion | Each picked phase velocity at a third of its wavelength. A rough guide only, and the inversion does not start from it. Ikeda and Tsuji (2020) build their starting model with a one-third wavelength transform. |
-| Filled picks | Wavelength between two receiver spacings and the zone length (Common Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
+| Filled picks | Wavelength between two receiver spacings and the zone length (Moving Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
 | Depth limit | Half the longest wavelength used |
 | Vs30 | Given only where the depth limit reaches 30 m |

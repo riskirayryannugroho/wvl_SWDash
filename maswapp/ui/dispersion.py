@@ -134,7 +134,7 @@ class DispersionPage(QWidget):
         get = lambda: state.project.image
         self.forms = [Form(get, r) for r in (ZONE_ROWS, CMP_ROWS, TWO_ROWS, IMAGE_ROWS)]
         boxes = []
-        for title, f in zip(("Common Zone", "Pairs", "Two-station", "Image"), self.forms):
+        for title, f in zip(("Moving Zone", "Pairs", "Two-station", "Image"), self.forms):
             b = QGroupBox(title)
             lay = QVBoxLayout(b)
             lay.setContentsMargins(0, 0, 0, 0)

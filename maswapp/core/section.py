@@ -74,7 +74,7 @@ def smooth(x, z, v, along, down):
 
 
 def checks(project):
-    """Per position, in % of phase velocity: the uncertainty of the picks, and for Common Zone
+    """Per position, in % of phase velocity: the uncertainty of the picks, and for Moving Zone
     the difference between shots on the two sides."""
     out = np.full((len(project.positions), 2), np.nan)
     for i, p in enumerate(project.positions):

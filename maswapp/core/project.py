@@ -162,7 +162,7 @@ class InvertSettings:
 
 
 METHODS = ("zone", "cmpcc", "cwtcc")
-TITLES = {"zone": "Common Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
+TITLES = {"zone": "Moving Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
 LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing", "cwtcc": "max_spacing"}
 # settings that not every method uses
 OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing", "whiten"),
@@ -176,9 +176,9 @@ class Curve:
     auto: np.ndarray            # automatic picks, m/s
     pick: np.ndarray            # picks in use; NaN = no pick
     sd: np.ndarray              # spread when shots are redrawn, m/s
-    count: int                  # shots (Common Zone), trace pairs (CMPCC) or receiver pairs across the position (CWTCC)
+    count: int                  # shots (Moving Zone), trace pairs (CMPCC) or receiver pairs across the position (CWTCC)
     shots: int
-    forward: np.ndarray = None  # Common Zone only: picks from shots on one side
+    forward: np.ndarray = None  # Moving Zone only: picks from shots on one side
     reverse: np.ndarray = None
 
     @property

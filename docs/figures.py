@@ -1,6 +1,6 @@
 """Draw the README figures from real app results.
 
-uv run docs/figures.py                      the demo line with Common Zone, calculated from scratch
+uv run docs/figures.py                      the demo line with Moving Zone, calculated from scratch
 uv run docs/figures.py cwtcc                the same with another method; files are called demo-cwtcc-....png
 uv run docs/figures.py line.swd name x      a saved project with the method it was saved with;
                                             files are called name-....png, x (m) is the position shown

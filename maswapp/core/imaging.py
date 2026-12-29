@@ -1,4 +1,4 @@
-"""One position with Common Zone or CMPCC: image, automatic pick and its spread."""
+"""One position with Moving Zone or CMPCC: image, automatic pick and its spread."""
 import numpy as np
 
 from . import methods as m

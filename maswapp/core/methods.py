@@ -1,4 +1,4 @@
-"""Common Zone and CMPCC gathers and their dispersion images.
+"""Moving Zone and CMPCC gathers and their dispersion images.
 
 Images are arrays (velocity, frequency). Both routes return one image per shot-resample,
 so the same bootstrap over shots gives the uncertainty of either.
@@ -22,7 +22,7 @@ def _norm(img):
     return np.divide(img, top, out=np.zeros_like(img), where=top > 0)
 
 
-# ---- Common Zone ---------------------------------------------------------------------------
+# ---- Moving Zone ---------------------------------------------------------------------------
 
 def zone_images(line, centre, length, vels, min_off, max_off, min_rx=8):
     """One normalised image per suitable shot. Returns images, shot ids, +1 forward/-1 reverse."""

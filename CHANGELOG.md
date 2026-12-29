@@ -26,6 +26,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
   - The new setting *Remove amplitude first* brings the old way back. Older projects with CMPCC or Two-station CWTCC results open with it on, so their images and picks stay valid.
   - What still differs from the paper, and why, is listed in the README and the knowledge base.
 - README figures of the field line with CMPCC, and of both lines with Two-station CWTCC, are drawn again.
+- **Common Zone is now called Moving Zone.** Only the name changed: settings, results and saved projects stay as they are. Entries of older versions below keep the old name.
 - Documents: references to commercial software are removed.
 - References: every DOI was checked against Crossref or DataCite. Shortened titles are completed, and sources that the app relied on without naming them are added.
 - Cancel stops images and inversion sooner: no further position is started once it is pressed. Those already being calculated still finish.

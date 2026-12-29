@@ -30,10 +30,10 @@ Made by Ray on 22 to 24 December 2026.
 | Build | Our own app that reuses libraries. PAC, an open-source MASW app, stays an independent check |
 | Interface | Desktop app in PySide6 |
 | Packages | Python and all libraries are managed by uv. Setup is a separate step from running |
-| Common Zone | One dispersion image per shot for a fixed group of receivers, then stacked |
+| Moving Zone | One dispersion image per shot for a fixed group of receivers, then stacked |
 | CMPCC | The procedure of Hayashi and Suzuki (2004). Revised against the full paper on 24 December 2026, at Ray's request |
 | Two-station CWTCC | The method of Ikeda and Tsuji (2020), added as a third option |
-| Choice of method | Common Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
+| Choice of method | Moving Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools that suit active-shot MASW |
 | Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026). The section is at true scale (1:1) unless changed (Ray, 29 December 2026) |
@@ -84,7 +84,7 @@ Every filter is symmetric in time, so it adds no phase shift of its own. Keep th
 
 Left out on purpose: first-arrival picking, amplitude collection and reflection tools, which serve other methods, and gain per trace, which does not change the phase. It would change the weights in CMPCC, where *Remove amplitude first* does that job.
 
-### Common Zone
+### Moving Zone
 
 1. Divide the line into zones of a chosen length and step. Zones may overlap.
 2. For each zone, take every shot outside it whose nearest offset is allowed.
@@ -168,7 +168,7 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 
 ### Image and picking
 
-- The image is the phase-shift transform of Park et al. (1998), used for Common Zone and CMPCC.
+- The image is the phase-shift transform of Park et al. (1998), used for Moving Zone and CMPCC.
 - Picking starts at the clearest frequency and follows the ridge both ways, with at most 12% change of velocity per frequency step.
 - **Uncertainty** is the spread of the automatic picks when whole shots are redrawn at random (40 times by default). It does not change when a pick is moved by hand.
 - **Wavelength limits:** only picks between two receiver spacings and the zone length (or the largest pair spacing) are inverted. Shorter waves alias.
@@ -238,7 +238,7 @@ The two offset rules can conflict on short arrays. The app does not warn about t
 
 Suggested settings and no filters, run on 24 December 2026 after the change of CMPCC. `docs/figures.py` prints these numbers. Cells within 12 m of the change or below the depth limit are left out.
 
-| | Common Zone | CMPCC | Two-station CWTCC |
+| | Moving Zone | CMPCC | Two-station CWTCC |
 | --- | --- | --- | --- |
 | Typical (median) Vs error | 1.4% | 1.4% | 1.8% |
 | One cell in ten is off by more than | 13% | 17% | 15% |
@@ -250,7 +250,7 @@ Before the change CMPCC gave 1.6%, 16% and 73%, and CWTCC 1.3%, 13% and 76%. The
 
 The same run, on the stretch from 12 to 84 m. The first version of this table was measured in a way that was not written down, so its numbers were replaced. They told the same story.
 
-| Error (median, and exceeded by one value in ten) | Common Zone | CMPCC | Two-station CWTCC |
+| Error (median, and exceeded by one value in ten) | Moving Zone | CMPCC | Two-station CWTCC |
 | --- | --- | --- | --- |
 | Phase velocity, over 12 m from the change | 0.4%, 1.4% | 0.4%, 1.6% | 0.3%, 1.1% |
 | Phase velocity, 4 to 12 m from it | 2.2%, 6.9% | 3.9%, 10.4% | 0.8%, 1.6% |
@@ -267,7 +267,7 @@ The three-layer step of Hayashi and Suzuki (2004, Figure 5) with 48 receivers at
 | Error (median, and exceeded by one value in ten) | Within 12 m of the step | Farther away |
 | --- | --- | --- |
 | One spread of 48 receivers (conventional MASW) | 4.5%, 11% | 0.3%, 2.4% |
-| Common Zone, 47 m | 4.4%, 14% | 0.2%, 2.2% |
+| Moving Zone, 47 m | 4.4%, 14% | 0.2%, 2.2% |
 | CMPCC, spacings up to 47 m as in the paper | 6.0%, 13% | 0.4%, 3.6% |
 | CMPCC, spacings up to 23 m | 3.0%, 12% | 0.2%, 1.2% |
 
@@ -277,13 +277,13 @@ So here CMPCC was sharper only with shorter spacings. This does not disprove the
 
 Measured before the app, on a similar line with 25 shots.
 
-| Curve error | Common Zone | CMPCC |
+| Curve error | Moving Zone | CMPCC |
 | --- | --- | --- |
 | Away from the change | 0.3% | 0.4% |
 | 4 m from it, with 24 m zone or spacing | 7 to 8% | 10 to 11% |
 | 4 m from it, with 12 m zone or spacing | 3 to 4% | 5 to 6% |
 
-- CMPCC was **not** sharper than Common Zone here, although Hayashi and Suzuki report better resolution than conventional analysis.
+- CMPCC was **not** sharper than Moving Zone here, although Hayashi and Suzuki report better resolution than conventional analysis.
 - The uncertainty stayed near 0.5% beside the change. **A small uncertainty does not prove that a profile is right.**
 - Forward and reverse shots showed no difference at the change. The simulation treats both directions alike, so only field data can show whether that check helps.
 - Halving the zone halved the error beside the change, but roughly doubled the noise error elsewhere.
@@ -300,8 +300,8 @@ Filters on the same line, tried while version 0.3.0 was built:
 **Two-station CWTCC on the field line** (suggested settings, automatic picks):
 
 - The curves are much smoother along frequency than those of the other two methods, and cover 4.5 to 136.5 m instead of 17 to 125 m.
-- Between about 52 and 83 m it differs from Common Zone by 1 to 6% (median per position).
-- Near 112 m it differs from Common Zone by 29% but from CMPCC by 8%, so there the Common Zone picks look wrong. Near 118 m both differ, by 21% and 17%.
+- Between about 52 and 83 m it differs from Moving Zone by 1 to 6% (median per position).
+- Near 112 m it differs from Moving Zone by 29% but from CMPCC by 8%, so there the Moving Zone picks look wrong. Near 118 m both differ, by 21% and 17%.
 - Changing CMPCC on 24 December 2026 moved these curves by under 2.5%, except by 5 to 8% at the first two positions.
 - Automatic picks still need a check at the first position (4.5 m) above 45 Hz, and everywhere below 10 Hz.
 - Before the two changes against strays, some pairs followed another wave and the curves jumped, most of all at 20 to 50 m and 110 to 130 m.
@@ -365,7 +365,7 @@ Open or free programs only. Mostly read from their manuals and web pages, not ru
 
 | Software | What matters for us |
 | --- | --- |
-| [PAC](https://github.com/JoseCunhaTeixeira/PAC) | Closest open-source tool. Moves a receiver window along the line and stacks one image per shot, with Bayesian inversion. Can check our Common Zone results. CMPCC is not in its README (checked 24 December 2026) |
+| [PAC](https://github.com/JoseCunhaTeixeira/PAC) | Closest open-source tool. Moves a receiver window along the line and stacks one image per shot, with Bayesian inversion. Can check our Moving Zone results. CMPCC is not in its README (checked 24 December 2026) |
 | [MASW2020](https://iisee.kenken.go.jp/net/MASW_FREE_PROGRAM/MASW2020_Ubuntu_open4public/MASW2020_Instruction_Manual.pdf) | Free program by Toshiaki Yokoi of Japan's Building Research Institute, with CMPCC. The manual lists Hayashi and Suzuki (2004) and states no licence. Can check our CMPCC results. Reads up to 24 channels |
 | [Geopsy with Dinver](https://geopsy.org/download.php) | Widely used inversion with the neighbourhood algorithm. A possible second engine |
 
@@ -423,7 +423,7 @@ On 24 December 2026 every DOI below was looked up in Crossref or DataCite, and i
 | Hayashi and Suzuki (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://doi.org/10.1071/EG04007). Exploration Geophysics, 35(1), 7–13. Supplied by Ray | CMPCC | Text, in full |
 | Ikeda and Tsuji (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). Geophysics, 85(1), EN17–EN28. Read as the accepted manuscript, supplied by Ray | Two-station CWTCC | Text |
 | Holschneider et al. (2005). [Characterization of dispersive surface waves using continuous wavelet transforms](https://doi.org/10.1111/j.1365-246X.2005.02787.x). Geophysical Journal International, 163(2), 463–478 | Wavelet propagator behind CWTCC, as Ikeda and Tsuji describe it | Abstract |
-| Socco, Boiero, Foti and Wisén (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). Geophysics, 74(6), G35–G45 | Common Zone, lateral constraint | Summary |
+| Socco, Boiero, Foti and Wisén (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). Geophysics, 74(6), G35–G45 | Moving Zone, lateral constraint | Summary |
 | Neducza (2007). [Stacking of surface waves](https://doi.org/10.1190/1.2431635). Geophysics, 72(2), V51–V58 | Stacking images | Abstract |
 | Luo, Xia, Liu, Xu and Liu (2009). [Research on the middle-of-receiver-spread assumption of the MASW method](https://doi.org/10.1016/j.soildyn.2008.01.009). Soil Dynamics and Earthquake Engineering, 29(1), 71–79 | Position of the profile | Abstract |
 | Foti et al. (2018). [Guidelines for the good practice of surface wave analysis](https://doi.org/10.1007/s10518-017-0206-7). Bulletin of Earthquake Engineering, 16(6), 2367–2420 | Layout, depth limit, wavelength limits | Text |
