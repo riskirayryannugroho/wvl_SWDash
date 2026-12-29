@@ -26,6 +26,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
   - The new setting *Remove amplitude first* brings the old way back. Older projects with CMPCC or Two-station CWTCC results open with it on, so their images and picks stay valid.
   - What still differs from the paper, and why, is listed in the README and the knowledge base.
 - README figures of the field line with CMPCC, and of both lines with Two-station CWTCC, are drawn again.
+- Documents: references to commercial software are removed.
 - References: every DOI was checked against Crossref or DataCite. Shortened titles are completed, and sources that the app relied on without naming them are added.
 - Cancel stops images and inversion sooner: no further position is started once it is pressed. Those already being calculated still finish.
 - Calculations use one thread per worker process. More threads only waited for each other.
@@ -43,7 +44,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 
 ### Added
 - This change log.
-- **Preprocessing** page after Geometry, in place of Shot gathers, with the trace tools of the ZondST2D manual:
+- **Preprocessing** page after Geometry, in place of Shot gathers, with these trace tools:
   - Frequency filter (low pass, high pass, band pass, band reject) with the spectrum before and after; its corners can be dragged.
   - Average removal in a window, wavelet noise removal, F-K filter by velocity, and AGC.
   - Mute drawn by hand for one record, beside the mute by velocity.

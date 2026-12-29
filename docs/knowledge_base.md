@@ -35,7 +35,7 @@ Made by Ray on 22 to 24 December 2026.
 | Two-station CWTCC | The method of Ikeda and Tsuji (2020), added as a third option |
 | Choice of method | Common Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
-| Preprocessing | A step after import and geometry, with the trace tools of the ZondST2D manual that suit active-shot MASW |
+| Preprocessing | A step after import and geometry, with the trace tools that suit active-shot MASW |
 | Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026). The section is at true scale (1:1) unless changed (Ray, 29 December 2026) |
 | Smoothing | The dispersion image and the picked curve can be smoothed. The Vs section can be interpolated and smoothed for display, each with its own switch. There is no smoothing in the inversion for now |
 | Change log | Every change to the app is written in `CHANGELOG.md`, as part of the same work |
@@ -80,7 +80,7 @@ All methods measure velocity from the phase. In CMPCC the amplitude also sets ho
 - **A mute that is too narrow** harms the low frequencies.
 - **Joining spreads of one source** is sound only when the source and the trigger repeat well. A time difference between the hits becomes a false phase.
 
-Every filter is symmetric in time, so it adds no phase shift of its own. Keep this rule for new filters. The ZondST2D manual names the F-K filter but does not describe it, so that design is ours.
+Every filter is symmetric in time, so it adds no phase shift of its own. Keep this rule for new filters. The design of the F-K filter is ours.
 
 Left out on purpose: first-arrival picking, amplitude collection and reflection tools, which serve other methods, and gain per trace, which does not change the phase. It would change the weights in CMPCC, where *Remove amplitude first* does that job.
 
@@ -92,7 +92,7 @@ Left out on purpose: first-arrival picking, amplitude collection and reflection 
 4. Stack the images and pick the curve.
 5. Invert it, and place the profile at the zone centre.
 
-The name comes from Geogiga Surface Plus, whose own calculation is not published. This version is ours. The closest published methods are Socco et al. (2009), who add up the f-k spectra of several shots in a moving receiver window, and Neducza (2007), who adds up f-k spectra of shots on the same receivers. The app adds up phase-shift images instead, each scaled to a peak of 1. Luo et al. (2009) support placing the profile at the centre of the receivers.
+This method is our own design. The closest published methods are Socco et al. (2009), who add up the f-k spectra of several shots in a moving receiver window, and Neducza (2007), who adds up f-k spectra of shots on the same receivers. The app adds up phase-shift images instead, each scaled to a peak of 1. Luo et al. (2009) support placing the profile at the centre of the receivers.
 
 **Trade-off:** a long zone reaches lower frequencies and greater depth, but blurs sideways change.
 
@@ -339,7 +339,7 @@ Filters on the same line, tried while version 0.3.0 was built:
 
 - [ ] May sigpipe, PAC's processing library, be installed and compared with evodcinv as the inversion engine?
 - [ ] Which operating system will run the app?
-- [ ] Can we have one real line with its field geometry? A line already processed in Geogiga or ZondST2D, or near a borehole, would be the strongest test.
+- [ ] Can we have one real line with its field geometry? A line near a borehole, or already processed in another program, would be the strongest test.
 - [ ] Which seismograph and file format are used, and what is the usual layout?
 
 ## 8. Ideas for later
@@ -355,22 +355,18 @@ None of these is decided.
 | Full elastic test of the CMPCC paper | Repeat the numerical example of Hayashi and Suzuki (2004) with a finite-difference code, to test the claimed resolution |
 | Higher modes | Xia et al. (2003), Maraschini et al. (2010) |
 | Several layer counts per curve | Cox and Teague (2016), Vantassel and Cox (2021) |
-| Drag the Vs profile and see the curve follow | From ZondST2D |
+| Drag the Vs profile and see the curve follow | Helps to see which part of the curve sets which depth |
 | Shading by trust | One layer that joins pick spread, wavelength limits, shot count and inversion spread |
 | Passive data, Love waves, refraction | Outside the first version |
 
 ## 9. Other software
 
-Mostly read from manuals and product pages, not run. "Not found" does not prove that a feature is missing.
+Open or free programs only. Mostly read from their manuals and web pages, not run. "Not found" does not prove that a feature is missing.
 
 | Software | What matters for us |
 | --- | --- |
-| ZondST2D (manual of January 2023, supplied by Ray) | Source of our preprocessing tools. Also has good geometry tables, reciprocal-shot checks, live modelling, and smooth or sharp-boundary inversion. Not found: CMPCC, a zone stacked over many shots, uncertainty on Vs |
-| [Geogiga Surface Plus](https://geogiga.com/products/surfaceplus/) | Offers Common Zone and CMPCC. Its Common Zone calculation is proprietary |
 | [PAC](https://github.com/JoseCunhaTeixeira/PAC) | Closest open-source tool. Moves a receiver window along the line and stacks one image per shot, with Bayesian inversion. Can check our Common Zone results. CMPCC is not in its README (checked 24 December 2026) |
 | [MASW2020](https://iisee.kenken.go.jp/net/MASW_FREE_PROGRAM/MASW2020_Ubuntu_open4public/MASW2020_Instruction_Manual.pdf) | Free program by Toshiaki Yokoi of Japan's Building Research Institute, with CMPCC. The manual lists Hayashi and Suzuki (2004) and states no licence. Can check our CMPCC results. Reads up to 24 channels |
-| [SeisImager/SW](https://www.geometrics.com/wp-content/uploads/2020/06/SeisImager-SW-Spec-Sheet_0723.pdf) | Lists CMP cross-correlation |
-| [SurfSeis 6](https://www.kgs.ku.edu/software/surfseis/SS6_flyer_5.pdf) | Lists 2D Vs imaging |
 | [Geopsy with Dinver](https://geopsy.org/download.php) | Widely used inversion with the neighbourhood algorithm. A possible second engine |
 
 ## 10. Licences
@@ -424,7 +420,7 @@ On 24 December 2026 every DOI below was looked up in Crossref or DataCite, and i
 | --- | --- | --- |
 | Park, Miller and Xia (1998). [Imaging dispersion curves of surface waves on multi-channel record](https://doi.org/10.1190/1.1820161). SEG Expanded Abstracts, 1377–1380 | Dispersion image | Text |
 | Park, Miller and Xia (1999). [Multichannel analysis of surface waves](https://doi.org/10.1190/1.1444590). Geophysics, 64(3), 800–808 | MASW basics, offsets | Text |
-| Hayashi and Suzuki (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://www.geometrics.com/wp-content/uploads/2018/10/Hayashi_CMPXCorrelation.pdf). Exploration Geophysics, 35(1), 7–13. [DOI](https://doi.org/10.1071/EG04007). Supplied by Ray | CMPCC | Text, in full |
+| Hayashi and Suzuki (2004). [CMP cross-correlation analysis of multi-channel surface-wave data](https://doi.org/10.1071/EG04007). Exploration Geophysics, 35(1), 7–13. Supplied by Ray | CMPCC | Text, in full |
 | Ikeda and Tsuji (2020). [Two-station continuous wavelet transform cross-coherence analysis for surface-wave tomography using active-source seismic data](https://doi.org/10.1190/geo2019-0054.1). Geophysics, 85(1), EN17–EN28. Read as the accepted manuscript, supplied by Ray | Two-station CWTCC | Text |
 | Holschneider et al. (2005). [Characterization of dispersive surface waves using continuous wavelet transforms](https://doi.org/10.1111/j.1365-246X.2005.02787.x). Geophysical Journal International, 163(2), 463–478 | Wavelet propagator behind CWTCC, as Ikeda and Tsuji describe it | Abstract |
 | Socco, Boiero, Foti and Wisén (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). Geophysics, 74(6), G35–G45 | Common Zone, lateral constraint | Summary |
@@ -477,7 +473,6 @@ On 24 December 2026 every DOI below was looked up in Crossref or DataCite, and i
 **Longer project documents,** which open only for Ray unless shared:
 
 - [Annotated references](https://claude.ai/artifact/8egYZc2aJi1yES4NkKygFR): the full reading list, with passive methods, more codes and more datasets.
-- [Platform baseline](https://claude.ai/artifact/7sP8CWkTBRenvGND6SKZKe): the ZondST2D review with manual page numbers, and the full prototype results. Its plan to compare the two methods no longer applies.
 
 ## 14. Terms
 

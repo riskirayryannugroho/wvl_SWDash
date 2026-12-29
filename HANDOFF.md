@@ -19,7 +19,6 @@ SWDash is a desktop app that turns active-shot surface-wave records (MASW) into 
 | Tests | `tests/` | Calculation tests and tests that drive the real window |
 | Figure script | `docs/figures.py` | Draws the README figures and prints the accuracy on the demo line |
 | Reference list | [Annotated references](https://claude.ai/artifact/8egYZc2aJi1yES4NkKygFR) | Wider reading, with passive methods, codes and datasets. Opens only for Ray unless shared |
-| First plan | [Platform baseline](https://claude.ai/artifact/7sP8CWkTBRenvGND6SKZKe) | Review of ZondST2D and prototype results. Partly out of date: its comparison of two methods was removed from the app |
 
 The prototype in the project files (`masw-prototype/`) came before the app and is no longer needed to run it.
 
@@ -27,7 +26,7 @@ The prototype in the project files (`masw-prototype/`) came before the app and i
 
 | Method | Based on | How close to the source |
 | --- | --- | --- |
-| Common Zone | Our own design from published steps: Park et al. (1998), Neducza (2007), Socco et al. (2009), Luo et al. (2009) | **The name is Geogiga's, and Geogiga calls its technique proprietary and does not publish it.** We cannot say how close ours is |
+| Common Zone | Our own design from published steps: Park et al. (1998), Neducza (2007), Socco et al. (2009), Luo et al. (2009) | No single paper describes the whole procedure. What comes from which paper is in the [knowledge base](docs/knowledge_base.md#common-zone) |
 | CMPCC | Hayashi and Suzuki (2004), read in full | Same procedure. Seven differences are listed with reasons in the [knowledge base](docs/knowledge_base.md#cmpcc) |
 | Two-station CWTCC | Ikeda and Tsuji (2020), read as the accepted manuscript | Same procedure. The differences are listed in the [knowledge base](docs/knowledge_base.md#two-station-cwtcc) |
 
@@ -61,7 +60,7 @@ These change what is shown, not the results.
 
 **Needs Ray**
 
-1. A line of our own with its field geometry, best one already processed in Geogiga or ZondST2D, or near a borehole.
+1. A line of our own with its field geometry, best one near a borehole, or already processed in another program.
 2. The operating system the app will run on, the seismograph, its file format and the usual layout.
 3. Whether sigpipe may be installed, to compare it with evodcinv.
 
@@ -133,18 +132,15 @@ These change what is shown, not the results.
 
 | Source | Used for | What was checked |
 | --- | --- | --- |
-| ZondST2D manual, Zond Software, January 2023. Supplied by Ray | Preprocessing tools and geometry checks | The MASW and data-processing chapters were read in earlier work, the rest searched |
 | [disba](https://github.com/keurfonluu/disba) 0.7.0 and [evodcinv](https://github.com/keurfonluu/evodcinv) 2.2.2, by Keurfon Luu | Theoretical curves and inversion in the app | Code and licence files (BSD 3-Clause) |
 | [ObsPy](https://pypi.org/project/obspy/), [PyWavelets](https://pypi.org/project/PyWavelets/), [PySide6](https://pypi.org/project/PySide6/), [pyqtgraph](https://pypi.org/project/pyqtgraph/), NumPy, SciPy, Matplotlib | Reading files, filters, windows and plots | Installed packages. Versions are in `uv.lock` |
 | [PAC](https://github.com/JoseCunhaTeixeira/PAC) | Its test line is our field line. No code of it is in the app | README and licence (AGPL v3) |
-| [Geogiga Surface Plus](https://geogiga.com/products/surfaceplus/) and its [version 10.0 notes](https://mail.geogiga.com/files/releases/SeismicPro10.0_newfeatures.pdf) | The name Common Zone | Both pages, by automatic summary. Neither explains the calculation |
 | [MASW2020 manual](https://iisee.kenken.go.jp/net/MASW_FREE_PROGRAM/MASW2020_Ubuntu_open4public/MASW2020_Instruction_Manual.pdf), Toshiaki Yokoi, 2020 | Possible check of our CMPCC, up to 24 channels | Automatic summary. Not run |
-| [SeisImager/SW](https://www.geometrics.com/wp-content/uploads/2020/06/SeisImager-SW-Spec-Sheet_0723.pdf), [SurfSeis 6](https://www.kgs.ku.edu/software/surfseis/SS6_flyer_5.pdf), [Geopsy](https://geopsy.org/download.php) | Comparison only | Automatic summary. Not run |
+| [Geopsy](https://geopsy.org/download.php) | Comparison only | Automatic summary. Not run |
 | [InterPACIFIC](https://interpacific.geopsy.org/), [SWinvert benchmark](https://doi.org/10.17603/ds2-cpmr-v194), [USGS, 10 California stations](https://doi.org/10.5066/P9B7YB9O) | Possible test data | They exist. Not downloaded |
 
 ### What we could not confirm
 
-- **Common Zone:** no publication describes Geogiga's calculation.
 - **Vs before inversion:** drawn at a third of the wavelength, with the phase velocity as it is. Ikeda and Tsuji (2020) name a one-third wavelength transform for their starting model, but not whether the velocity is scaled. Taking it as it is, is our choice.
 - **Density in the inversion:** evodcinv calls it the Nafe-Drake relation and names no paper, so none is given here.
 - **Section figure in Hayashi and Suzuki (2004):** the text and the caption of Figure 9 name the two sections the other way round.

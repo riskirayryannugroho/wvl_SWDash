@@ -168,7 +168,7 @@ The curve is picked along the ridge. Picking starts at the clearest frequency an
 
 **Good to know:** a long zone reaches longer wavelengths and greater depth, but blurs changes along the line.
 
-**References:** Common Zone is a name used in Geogiga Surface Plus, whose own calculation is not published. This version is our own, built from published steps: the image of Park et al. (1998), the stacking of several shots on the same receivers (Neducza, 2007), a receiver window that moves along the line (Socco et al., 2009), and the result placed at the centre of the receivers (Luo et al., 2009).
+**References:** This method is our own design, built from published steps: the image of Park et al. (1998), the stacking of several shots on the same receivers (Neducza, 2007), a receiver window that moves along the line (Socco et al., 2009), and the result placed at the centre of the receivers (Luo et al., 2009).
 
 ### CMPCC
 
@@ -264,7 +264,7 @@ All methods measure velocity from the phase, not the amplitude. In CMPCC the amp
 | AGC | Lifts noise as well as signal and seldom helps |
 | Mute | Removes other waves where they are separate in time. Too narrow a mute harms the low frequencies. |
 
-The tools follow the trace editor of ZondST2D. First-arrival picking, amplitude collection and reflection tools are left out, because they serve refraction and reflection work. Gain per trace is left out because it does not change the phase. In CMPCC, *Remove amplitude first* evens out the traces instead.
+First-arrival picking, amplitude collection and reflection tools are left out, because they serve refraction and reflection work. Gain per trace is left out because it does not change the phase. In CMPCC, *Remove amplitude first* evens out the traces instead.
 
 ## Limits of this version
 
