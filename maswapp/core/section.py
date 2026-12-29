@@ -62,16 +62,13 @@ def between(project, across=8, down=4):
     return x, z, np.where(show, v[0], np.nan), np.where(show, 50 * (v[2] - v[1]) / v[0], np.nan)
 
 
-def smooth(x, z, v, along):
-    """A light Gaussian blur of a section v (nz, n) from grid() or between(), for display only.
+def smooth(x, z, v, along, down):
+    """A Gaussian blur of a section v (nz, n) from grid() or between(), for display only.
 
-    along: standard deviation along the line, m; in depth it is a tenth of the deepest cell. Blank
-    cells stay blank and do not count."""
+    along, down: standard deviation along the line and in depth, m; 0 = none. Blank cells stay blank and
+    do not count."""
     have = np.isfinite(v)
-    if not have.any():
-        return v
-    down = z[have.any(axis=1)].max() / 10
-    wz, wx = (np.exp(-0.5 * ((a[:, None] - a) / s) ** 2) for a, s in ((z, down), (x, along)))
+    wz, wx = (np.exp(-0.5 * ((a[:, None] - a) / max(s, 1e-6)) ** 2) for a, s in ((z, down), (x, along)))
     out = wz @ np.where(have, v, 0) @ wx / np.maximum(wz @ have @ wx, 1e-12)
     return np.where(have, out, np.nan)
 

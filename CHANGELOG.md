@@ -14,12 +14,14 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 - Dispersion page: **a blue trace on the input shot gather shows where the 1D profile will be**. A dashed blue line marks the exact position, because it can fall between two receivers.
 - Vs section page: **1D Vs before inversion**, read straight off the picks at a third of the wavelength and drawn dashed. *Before inversion* and *After inversion* switch the two on and off. Positions can now be shown before they are inverted; their triangles are hollow.
 - Vs section page: **the inversion is drawn step by step**. The 1D graph and the fit follow the best model so far, then the spread of the models that fit. The chosen position comes first, then the others.
-- Vs section page: **Smooth section**, off by default, beside *Interpolate between profiles*. Both change the display and `section.png` only. The title of the section says which are on.
+- Vs section page: **Vertical scale**. The section is drawn at true scale (1:1) by default, so a metre of depth is as long as a metre along the line. Raise it to enlarge the depths, or tick *Stretch to fill the window* for the earlier look. `section.png` follows it.
+- Vs section page: **Smooth section**, off by default, beside *Interpolate between profiles*. *Sideways* and *In depth* set the blur in metres, and 0 switches a direction off. It starts light: half the distance between profiles sideways, and 0.3 m in depth. Both change the display and `section.png` only. The title of the section says which are on.
 - `HANDOFF.md`: what has been prepared, what is open, and every reference used, with how far each was checked.
 - `docs/figures.py` also prints how far the picks of the demo line are from the true curves.
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
 
 ### Changed
+- Vs section page: the table takes the height that the section leaves free.
 - **CMPCC keeps the amplitudes when it correlates and stacks**, as Hayashi and Suzuki (2004) do, after a comparison with the full paper. Clear, strong pairs now count more than weak ones. New CMPCC results differ from older ones, and Two-station CWTCC changes slightly because it uses the CMPCC curve.
   - The new setting *Remove amplitude first* brings the old way back. Older projects with CMPCC or Two-station CWTCC results open with it on, so their images and picks stay valid.
   - What still differs from the paper, and why, is listed in the README and the knowledge base.

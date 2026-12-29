@@ -382,11 +382,16 @@ def test_smoothed_section():
     x, z = np.arange(0, 40, 4.0), np.arange(0.25, 10, 0.5)
     v = np.full((len(z), len(x)), 200.0)
     v[12:, 3] = np.nan
-    assert np.allclose(section.smooth(x, z, v, 4.0), v, equal_nan=True)
+    assert np.allclose(section.smooth(x, z, v, 4.0, 1.0), v, equal_nan=True)
     v[:, 5:] = 300
-    s = section.smooth(x, z, v, 4.0)
+    v[8:, :3] = 260
+    s = section.smooth(x, z, v, 4.0, 1.0)
     assert np.array_equal(np.isnan(s), np.isnan(v)) and 200 < s[0, 4] < 250 < s[0, 5] < 300
-    assert np.isnan(section.smooth(x, z, v * np.nan, 4.0)).all()
+    assert np.isnan(section.smooth(x, z, v * np.nan, 4.0, 1.0)).all()
+    # each direction on its own, and none
+    assert np.allclose(section.smooth(x, z, v, 0, 0), v, equal_nan=True)
+    assert np.allclose(section.smooth(x, z, v, 0, 1.0)[:, 5:], 300) and section.smooth(x, z, v, 0, 1.0)[7, 0] > 201
+    assert np.allclose(section.smooth(x, z, v, 4.0, 0)[0], section.smooth(x, z, v, 4.0, 0)[7])
 
 
 @pytest.fixture(scope="module")
