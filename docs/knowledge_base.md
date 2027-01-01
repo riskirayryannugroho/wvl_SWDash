@@ -35,7 +35,7 @@ Made by Ray on 22 to 24 December 2026.
 | Two-station CWTCC | The method of Ikeda and Tsuji (2020), added as a third option |
 | One Ensemble | One shot gather or a section of it gives one curve and one profile. Also for normal shot gathers prepared outside the app, one file per profile (Ray, 1 January 2027) |
 | Colours | Viridis for dispersion images, rainbow (jet) for the Vs section (Ray, 1 January 2027) |
-| Choice of method | Moving Zone, CMPCC, Two-station CWTCC and One Ensemble are options. The app shows one at a time and does not compare them |
+| Choice of method | One Ensemble, Moving Zone, CMPCC and Two-station CWTCC are options, in this order (Ray, 1 January 2027). The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools that suit active-shot MASW |
 | Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026). The section is at true scale (1:1) unless changed (Ray, 29 December 2026) |
@@ -85,6 +85,19 @@ All methods measure velocity from the phase. In CMPCC the amplitude also sets ho
 Every filter is symmetric in time, so it adds no phase shift of its own. Keep this rule for new filters. The design of the F-K filter is ours.
 
 Left out on purpose: first-arrival picking, amplitude collection and reflection tools, which serve other methods, and gain per trace, which does not change the phase. It would change the weights in CMPCC, where *Remove amplitude first* does that job.
+
+### One Ensemble
+
+1. Take one record: all traces on the longest side of the shot (Ray, 1 January 2027), or those between two chosen receivers. Equal sides: the one with more live receivers.
+2. Make the phase-shift image, and pick the curve.
+3. Place the profile at the middle of the receivers used, or at a typed position.
+
+Park et al. (1999) make a curve and a Vs profile from a single gather, so the method is well established. It is the same calculation as one shot of Moving Zone, which a test checks.
+
+- **Longest wavelength:** the range of distances from the source. With the source inside the section this is less than the section length.
+- **Uncertainty:** 40 redraws of the receivers, which is our own choice. It misses errors that come from the shot, such as the near field or sideways change.
+- **Limits that do not apply:** *Smallest offset*, *Largest offset* and *Least number of shots*, because the user chooses the traces. The page warns when the nearest receiver is under 3 spacings from the source (Foti et al., 2018, advise 3 to 5).
+- **Prepared gathers:** only normal shot gathers. Correlated gathers such as CMPCC would need the trace position read as a pair spacing, which is not built. Finished dispersion curves cannot be imported yet either.
 
 ### Moving Zone
 
@@ -167,19 +180,6 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 **What the image means:** it shows how well the pairs centred at the position agree with each velocity. The picks come from the tomography, so they can leave the ridge where the ground changes sideways. *Snap to the ridge* and *Track from here* follow the image, not the tomography.
 
 **Weak points:** it leans on the CMPCC curve for the whole cycles, so a wrong CMPCC curve can shift a pair by one cycle. It needs shots at offsets of at least the pair spacing. The smoothing of the tomography also lowers the uncertainty, so do not compare uncertainties between methods.
-
-### One Ensemble
-
-1. Take one record: all traces on the longest side of the shot (Ray, 1 January 2027), or those between two chosen receivers. Equal sides: the one with more live receivers.
-2. Make the phase-shift image, and pick the curve.
-3. Place the profile at the middle of the receivers used, or at a typed position.
-
-Park et al. (1999) make a curve and a Vs profile from a single gather, so the method is well established. It is the same calculation as one shot of Moving Zone, which a test checks.
-
-- **Longest wavelength:** the range of distances from the source. With the source inside the section this is less than the section length.
-- **Uncertainty:** 40 redraws of the receivers, which is our own choice. It misses errors that come from the shot, such as the near field or sideways change.
-- **Limits that do not apply:** *Smallest offset*, *Largest offset* and *Least number of shots*, because the user chooses the traces. The page warns when the nearest receiver is under 3 spacings from the source (Foti et al., 2018, advise 3 to 5).
-- **Prepared gathers:** only normal shot gathers. Correlated gathers such as CMPCC would need the trace position read as a pair spacing, which is not built. Finished dispersion curves cannot be imported yet either.
 
 ### Image and picking
 

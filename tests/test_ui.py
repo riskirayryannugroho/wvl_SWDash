@@ -229,14 +229,14 @@ def test_methods_are_separate(win):
     p, page = win.state.project, win.dispersion_page
     p.positions[0].curve.pick[5] += 7
     kept = p.positions[0].curve
-    win.method.setCurrentIndex(1)
+    win.method.setCurrentIndex(2)
     assert p.method == "cmpcc" and p.positions == [] and not win.section_page.all.isEnabled()
     win.make_images()
     wait(win)
     assert p.positions and p.positions[0].curve is not kept
     page.input.setCurrentIndex(page.input.count() - 1)
     assert "midpoint" in page.traces.plotItem.titleLabel.text
-    win.method.setCurrentIndex(2)
+    win.method.setCurrentIndex(3)
     assert p.method == "cwtcc" and p.positions == [] and page.own[2].isVisibleTo(page) and page.own[1].isVisibleTo(page)
     win.tabs.setCurrentIndex(0)
     assert "Two-station" in win.geometry_page.cover.plotItem.titleLabel.text
@@ -250,7 +250,7 @@ def test_methods_are_separate(win):
     page.input.setCurrentIndex(page.input.count() - 1)
     assert "midpoint" in page.traces.plotItem.titleLabel.text
     p.image.resamples = 5
-    win.method.setCurrentIndex(0)
+    win.method.setCurrentIndex(1)
     assert p.positions[0].curve is kept and not page.own[2].isVisibleTo(page) and not p.images_stale
     page._restore()
 
@@ -335,7 +335,7 @@ def test_one_ensemble(win):
     """Drag a section, add it, type its position, add whole records, and go from images to a section."""
     page, p = win.dispersion_page, win.state.project
     win.tabs.setCurrentWidget(page)
-    win.method.setCurrentIndex(3)
+    win.method.setCurrentIndex(0)                       # the first in the list
     pump(0.3)
     assert p.method == "single" and page.ensembles.isVisibleTo(page) and not page.go.isEnabled()
     assert not page.forms[3].w["step"].isVisibleTo(page) and page.input.count() == len(p.active())
@@ -388,7 +388,7 @@ def test_one_ensemble(win):
     win.section_page.table.item(i, 2).setCheckState(Qt.Checked)
     pump()
     assert p.positions[i].use and sum(q.use for q in p.positions) == 2
-    win.method.setCurrentIndex(0)
+    win.method.setCurrentIndex(1)
     assert not page.ensembles.isVisibleTo(page) and page.forms[3].w["step"].isVisibleTo(page)
 
 

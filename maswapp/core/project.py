@@ -161,8 +161,8 @@ class InvertSettings:
         return out
 
 
-METHODS = ("zone", "cmpcc", "cwtcc", "single")
-TITLES = {"zone": "Moving Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC", "single": "One Ensemble"}
+METHODS = ("single", "zone", "cmpcc", "cwtcc")      # in the order of the Method list
+TITLES = {"single": "One Ensemble", "zone": "Moving Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
 LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing", "cwtcc": "max_spacing"}
 # settings that not every method uses
 OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing", "whiten"),

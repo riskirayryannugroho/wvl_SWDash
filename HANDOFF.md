@@ -26,10 +26,10 @@ The prototype in the project files (`masw-prototype/`) came before the app and i
 
 | Method | Based on | How close to the source |
 | --- | --- | --- |
+| One Ensemble | Park et al. (1999): one gather, one curve, one profile | Same principle. Redrawing the receivers for the uncertainty is our own choice |
 | Moving Zone | Our own design from published steps: Park et al. (1998), Neducza (2007), Socco et al. (2009), Luo et al. (2009) | No single paper describes the whole procedure. What comes from which paper is in the [knowledge base](docs/knowledge_base.md#moving-zone) |
 | CMPCC | Hayashi and Suzuki (2004), read in full | Same procedure. Seven differences are listed with reasons in the [knowledge base](docs/knowledge_base.md#cmpcc) |
 | Two-station CWTCC | Ikeda and Tsuji (2020), read as the accepted manuscript | Same procedure. The differences are listed in the [knowledge base](docs/knowledge_base.md#two-station-cwtcc) |
-| One Ensemble | Park et al. (1999): one gather, one curve, one profile | Same principle. Redrawing the receivers for the uncertainty is our own choice |
 
 All four use the same inversion: a global search with evodcinv, then even sampling of every model that fits, which gives the uncertainty band.
 
@@ -57,7 +57,7 @@ These change what is shown, not the results.
 | Statement | Basis |
 | --- | --- |
 | On the demo line the typical Vs error is 1.4% to 1.9%, and one cell in ten is off by more than 12% to 17% | Measured, with known ground. The line has no reflections, higher modes or near field, so real data are harder |
-| CWTCC is the sharpest of the first three beside a sudden change | Measured on the demo line only, which suits its assumptions |
+| CWTCC is sharper than Moving Zone and CMPCC beside a sudden change | Measured on the demo line only, which suits its assumptions |
 | Results on the field line | Consistency between methods only. No borehole |
 | Runs on Linux | Tested. Windows and macOS are **not tested** |
 

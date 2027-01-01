@@ -1,6 +1,6 @@
 # WVL SWDash
 
-Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Four methods are available: Moving Zone, CMPCC, two-station CWTCC and One Ensemble.
+Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Four methods are available: One Ensemble, Moving Zone, CMPCC and two-station CWTCC.
 
 ![The app with the Vs section of the demo line](docs/app-section.png)
 
@@ -55,14 +55,14 @@ These two files only start the app. They install nothing and need neither uv nor
 
 ## Choose a method
 
-Pick **Moving Zone**, **CMPCC**, **Two-station CWTCC** or **One Ensemble** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
+Pick **One Ensemble**, **Moving Zone**, **CMPCC** or **Two-station CWTCC** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
 
 | Method | How it makes one dispersion image |
 | --- | --- |
+| One Ensemble | One shot gather, or a section of it that you choose, is transformed on its own |
 | Moving Zone | One image per shot for a fixed group of receivers, normalised and stacked |
 | CMPCC | Trace pairs are correlated, grouped by midpoint, stacked by spacing, then transformed (Hayashi and Suzuki, 2004) |
 | Two-station CWTCC | A curve is measured between single pairs of receivers in the time-frequency domain, and tomography turns all pairs into one curve per position (Ikeda and Tsuji, 2020) |
-| One Ensemble | One shot gather, or a section of it that you choose, is transformed on its own |
 
 One Ensemble is the simplest, and the one for gathers prepared in other software. With only one shot, it gives the weakest check on the result.
 
@@ -146,19 +146,17 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 The methods start from the preprocessed records and end with one dispersion curve per position, which goes into the same inversion. They differ in what they measure and in how they combine the shots.
 
-| | Moving Zone | CMPCC | Two-station CWTCC |
-| --- | --- | --- | --- |
-| Measured from | One group of receivers | Pairs of receivers around one midpoint | Every single pair of receivers |
-| Shots are combined by | Adding up images | Adding up correlations | Adding up correlations |
-| The curve comes from | The ridge of the image | The ridge of the image | Phase of each pair, then tomography |
-| Longest wavelength inverted | Zone length | Largest pair spacing | Largest pair spacing |
-| Main reference | Park et al. (1998), Neducza (2007), Socco et al. (2009) | Hayashi and Suzuki (2004) | Ikeda and Tsuji (2020) |
-
-One Ensemble is not in the table because it combines no shots. It is described [below](#one-ensemble).
+| | One Ensemble | Moving Zone | CMPCC | Two-station CWTCC |
+| --- | --- | --- | --- | --- |
+| Measured from | One side of one shot gather, or a chosen section | One group of receivers | Pairs of receivers around one midpoint | Every single pair of receivers |
+| Shots are combined by | Not combined: one shot per curve | Adding up images | Adding up correlations | Adding up correlations |
+| The curve comes from | The ridge of the image | The ridge of the image | The ridge of the image | Phase of each pair, then tomography |
+| Longest wavelength inverted | Range of distances from the source | Zone length | Largest pair spacing | Largest pair spacing |
+| Main reference | Park et al. (1999) | Park et al. (1998), Neducza (2007), Socco et al. (2009) | Hayashi and Suzuki (2004) | Ikeda and Tsuji (2020) |
 
 ### The phase-shift image
 
-Moving Zone, CMPCC and One Ensemble turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
+One Ensemble, Moving Zone and CMPCC turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
 
 ```math
 A(f, c) = \frac{1}{N}\left|\sum_{n=1}^{N} e^{\,2\pi i f x_n / c}\ \frac{U_n(f)}{|U_n(f)|}\right|
@@ -167,6 +165,17 @@ A(f, c) = \frac{1}{N}\left|\sum_{n=1}^{N} e^{\,2\pi i f x_n / c}\ \frac{U_n(f)}{
 $U_n$ is the spectrum of trace $n$ and $x_n$ its distance. The sum is largest where $c$ is the true phase velocity. Dividing by $|U_n|$ removes the amplitude, so only the phase counts.
 
 The curve is picked along the ridge. Picking starts at the clearest frequency and follows the ridge both ways, with at most 12% change of velocity per frequency step. Wavelengths under two receiver spacings are never picked.
+
+### One Ensemble
+
+1. Take one record, and use all traces on the longest side of the shot, or the section between two receivers that you choose.
+2. Make one phase-shift image from those traces, and pick the curve.
+3. Place the result at the middle of the receivers used (Luo et al., 2009), or where you say.
+4. Repeat for other records or sections, and join the profiles into a 2D section.
+
+This is the classic form of MASW: Park et al. (1999) take a dispersion curve and a Vs profile from a single shot gather.
+
+**Good to know:** a short section shows more change along the line but reaches less depth. Keep the nearest receiver 3 to 5 receiver spacings from the source. Foti et al. (2018) advise at least one shot at each end of the receivers, because curves that differ point to ground that changes sideways. With one shot inside the section, *Show forward and reverse* compares its two sides.
 
 ### Moving Zone
 
@@ -224,17 +233,6 @@ CWTCC stands for continuous wavelet transform cross-coherence. A cross-coherence
 **Good to know:** it is meant for ground that changes along the line. A wrong CMPCC curve can shift a pair by a whole cycle. The image shows the pairs centred at the position, while the picks come from the tomography, so the two can differ where the ground changes.
 
 **References:** Ikeda and Tsuji (2020), who build on the wavelet method of Holschneider et al. (2005). The app differs from the paper in some steps, such as the range of pair spacings and less weight for pairs that disagree with the rest. The [knowledge base](docs/knowledge_base.md#two-station-cwtcc) lists every difference.
-
-### One Ensemble
-
-1. Take one record, and use all traces on the longest side of the shot, or the section between two receivers that you choose.
-2. Make one phase-shift image from those traces, and pick the curve.
-3. Place the result at the middle of the receivers used (Luo et al., 2009), or where you say.
-4. Repeat for other records or sections, and join the profiles into a 2D section.
-
-This is the classic form of MASW: Park et al. (1999) take a dispersion curve and a Vs profile from a single shot gather.
-
-**Good to know:** a short section shows more change along the line but reaches less depth. Keep the nearest receiver 3 to 5 receiver spacings from the source. Foti et al. (2018) advise at least one shot at each end of the receivers, because curves that differ point to ground that changes sideways. With one shot inside the section, *Show forward and reverse* compares its two sides.
 
 ### From the curve to Vs
 
