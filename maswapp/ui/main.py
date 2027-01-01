@@ -158,7 +158,9 @@ class MainWindow(QMainWindow):
             tasks.apply_images(p, r)
             self.state.position = min(self.state.position, len(p.positions) - 1)
             self.state.images.emit()
-            self.what.setText(f"Images made at {len(p.positions)} positions.")
+            twice = sum(not q.use for q in p.positions)
+            self.what.setText(f"Images made at {len(p.positions)} positions." + (
+                f" {twice} share their position with another one and are left out of the section; choose on the Vs section page." if twice else ""))
         self.run(f"Making {TITLES[p.method]} images…", lambda a, b: tasks.make_images(p, a, b), done)
 
     def invert(self, only):

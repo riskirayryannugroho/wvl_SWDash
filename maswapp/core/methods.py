@@ -50,6 +50,20 @@ def zone_stack(images, weights=None):
     return _norm(np.tensordot(w, images, axes=1))
 
 
+# ---- One Ensemble --------------------------------------------------------------------------
+
+def single_terms(gather, dist, freqs, vels):
+    """What each receiver adds to the phase-shift image (velocities, receivers, nf), so that redrawing the
+    receivers only needs another sum."""
+    return np.exp(2j * np.pi * freqs[None, None] * dist[None, :, None] / vels[:, None, None]) * _unit(gather)
+
+
+def single_image(terms, weights=None):
+    """Phase-shift image of one record, normalised at each frequency."""
+    w = np.ones(terms.shape[1]) if weights is None else weights
+    return _norm(np.abs(np.einsum("n,vnf->vf", w, terms)))
+
+
 # ---- CMPCC (Hayashi and Suzuki 2004) -------------------------------------------------------
 
 def cmpcc_gathers(line, centre, bin_width, max_spacing, min_off, max_off, whiten=False):
@@ -144,7 +158,8 @@ def pick(img, freqs, vels, jump=0.12, shortest=0.0, start=None):
 
 
 def bootstrap(make_image, count, freqs, vels, n=40, seed=0, shortest=0.0):
-    """Spread (standard deviation) of the picks when shots are redrawn with replacement."""
+    """Spread (standard deviation) of the picks when shots (One Ensemble: receivers) are
+    redrawn with replacement."""
     rng = np.random.default_rng(seed)
     picks = []
     for _ in range(n):

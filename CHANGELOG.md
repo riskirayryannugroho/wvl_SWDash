@@ -5,6 +5,15 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 ## Unreleased
 
 ### Added
+- **One Ensemble**, a new method, first in the **Method** list. One shot gather, or a section of it, gives one dispersion curve and one Vs profile, and several of them join into a 2D section.
+  - Dispersion page: drag the section on the gather, then press *Add this section*. *Add every record* adds one profile per record, for gathers prepared in other software with one file per profile.
+  - A section starts as all traces on the longest side of the shot. If the shot is at an end or outside the receivers, that is the whole record.
+  - The list of ensembles takes typed or pasted values for the first and last receiver and for the position of the profile. An empty position means the middle of the receivers used.
+  - The page shows the deepest possible result while the section is dragged, and says when the nearest receiver is close to the source or the source is inside the section.
+  - The uncertainty comes from redrawing the receivers, because there is only one shot. It cannot show an error that comes from the shot itself.
+  - Two profiles at one position cannot both be in the section. The first is used, and the Vs section page lets you choose the other.
+  - The exported tables name the record and the receivers behind each result.
+- Import: SEG-Y and SU records without coordinates use the source-receiver distances in their headers, if these are evenly spaced. The app says so, because only One Ensemble can work with them as they are.
 - **Two-station CWTCC**, a third method in the **Method** list, after Ikeda and Tsuji (2020). It measures a dispersion curve between single pairs of receivers with a wavelet transform, and turns all pairs into one curve per position by tomography. It keeps its own images, picks and profiles like the other methods.
   - Two settings of its own: *Smallest pair spacing* and *Sideways smoothing*.
   - Positions reach closer to the ends of the line than with the other methods.
@@ -21,6 +30,9 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 - Knowledge base in `docs/knowledge_base.md`: decisions, methods, settings, test results, lessons, open questions and references. The README links to it.
 
 ### Changed
+- Colours: dispersion images start in viridis, and the Vs section in rainbow (jet). Both can still be changed, and a colour map chosen earlier on a computer is kept.
+- Dispersion page: limits, uncertainty bars and the forward and reverse curves have a white edge, so they show on dark colours.
+- Vs section page: the depth setting now reads *Depth (0 = automatic)*, because it depends on the method. Its effect is the same.
 - Vs section page: the table takes the height that the section leaves free.
 - **CMPCC keeps the amplitudes when it correlates and stacks**, as Hayashi and Suzuki (2004) do, after a comparison with the full paper. Clear, strong pairs now count more than weak ones. New CMPCC results differ from older ones, and Two-station CWTCC changes slightly because it uses the CMPCC curve.
   - The new setting *Remove amplitude first* brings the old way back. Older projects with CMPCC or Two-station CWTCC results open with it on, so their images and picks stay valid.
@@ -31,7 +43,7 @@ Every change to SWDash is written here, newest first. New changes go under **Unr
 - References: every DOI was checked against Crossref or DataCite. Shortened titles are completed, and sources that the app relied on without naming them are added.
 - Cancel stops images and inversion sooner: no further position is started once it is pressed. Those already being calculated still finish.
 - Calculations use one thread per worker process. More threads only waited for each other.
-- New project file format (5). Older projects still open and stay up to date.
+- New project file format (6). Older projects still open and stay up to date.
 
 ## 0.3.1 (2026-12-23)
 

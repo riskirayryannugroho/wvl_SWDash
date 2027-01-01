@@ -6,7 +6,7 @@ import pytest
 
 from maswapp.core import geometry, imaging, importers, inversion, line, methods as m, preprocess, section, synth, tasks, twostation
 from maswapp.core.demo import demo_project
-from maswapp.core.project import METHODS, Project, Shot
+from maswapp.core.project import METHODS, Ensemble, Project, Shot
 
 V = np.arange(100.0, 500.0, 2.0)
 IMAGED = ("zone", "cmpcc")       # made position by position; CWTCC solves the whole line at once
@@ -241,11 +241,19 @@ def test_unreadable_file(tmp_path):
     assert shots == [] and failed[0].startswith("x.dat")
 
 
+def walk_away(s, near=5, n=24):
+    """The section of n receivers that starts `near` metres after the source."""
+    x = s.rx[s.rx >= s.sx + near - 1e-6][:n]
+    return Ensemble(s, x[0], x[-1])
+
+
 @pytest.mark.parametrize("method", METHODS)
 def test_whole_chain_and_file(tmp_path, method):
     """Demo line through one method, inversion, saving and export."""
     p = demo_project()
     p.method, p.image.step, p.image.resamples = method, 24.0, 10
+    if method == "single":
+        p.ensembles = [walk_away(p.shots[k]) for k in (1, 7, 12)]
     seen = []
     tasks.apply_images(p, tasks.make_images(p, lambda a, b: seen.append(a)))
     # CWTCC counts pairs, then frequencies
@@ -270,10 +278,105 @@ def test_whole_chain_and_file(tmp_path, method):
     if method != "cwtcc":
         r.image.tomo_smooth += 1
     assert not r.images_stale
-    r.shots[0].dead[3] = True
+    s = r.ensembles[0].shot if method == "single" else r.shots[0]
+    s.dead[np.flatnonzero(s.rx > s.sx + 10)[0]] = True
     assert r.images_stale
     r.method = "cmpcc" if method == "zone" else "zone"
     assert r.positions == []
+
+
+# ---- One Ensemble ----
+
+def test_one_ensemble_is_one_moving_zone_shot(base):
+    """The same traces of one shot give the same image as Moving Zone makes for that shot."""
+    p = copy.copy(base)
+    e = Ensemble(p.shots[2], 10.0, 33.0)
+    p.method, p.ensembles, p.image = "single", [e], replace(p.image, resamples=5)
+    q = tasks.make_images(p).positions[0]
+    ln, v = line.build(p), np.arange(p.image.vmin, p.image.vmax + p.image.dv / 2, p.image.dv)
+    im, ids, _ = m.zone_images(ln, 21.5, 23.0, v, 0, 1e3)
+    assert q.x == 21.5 and np.allclose(q.curve.image, im[list(ids).index(2)])
+    assert q.curve.length == 23 and q.curve.spacing == 1 and q.curve.count == 24 and (q.curve.sd > 0).any()
+
+
+def test_default_section_is_the_longest_side():
+    """Without limits: every trace from the source to the far end, or the whole record if the source is not inside it."""
+    rx = np.arange(24.0)
+    def used(sx, dead=()):
+        s = Shot("s", np.ones((24, 10)), 0.001, 0.0, rx, 0 * rx, sx)
+        s.dead[list(dead)] = True
+        return Ensemble(s).span()
+    assert used(-5.0) == used(0.0) == used(30.0) == used(np.nan) == (0, 23)
+    assert used(5.5) == (6, 23) and used(16.0) == (0, 16)
+    assert used(11.5) == (12, 23) and used(11.5, dead=(20,)) == (0, 11)
+    assert used(12.5, dead=(0, 1, 2)) == (13, 23)
+
+
+def test_prepared_gathers():
+    """One file is one profile: offsets in the file, the place on the line typed in. Sections may differ in length."""
+    p = Project()
+    d, dt, rx, sx = synth.make(noise=1.0)
+    for k, (i, n, at) in enumerate(((1, 24, 10.0), (2, 48, 20.0), (3, 24, 30.0), (4, 24, 30.0))):
+        on = np.flatnonzero(rx >= sx[i] + 5)[:n]
+        p.shots.append(Shot(f"g{k}", d[i][on], dt, 0.0, rx[on] - sx[i], 0 * rx[on], 0.0))
+        p.ensembles.append(Ensemble(p.shots[-1], at=at))
+    p.method = "single"
+    p.image.fmin, p.image.vmax, p.image.resamples = 12.0, 520.0, 3
+    x, n = geometry.coverage(p)
+    assert x.tolist() == [10, 20, 30, 30] and n.tolist() == [24, 48, 24, 24]
+    tasks.apply_images(p, tasks.make_images(p))
+    assert [(q.x, q.use, q.curve.length) for q in p.positions] == [(10, True, 23), (20, True, 47), (30, True, 23), (30, False, 23)]
+    assert p.made_with["step"] == 10
+    depth = [inversion.inputs(p, q)[3] for q in p.positions]
+    assert depth == [11.5, 23.5, 11.5, 11.5]
+    # only the chosen records and sections count for "out of date"
+    p.image.min_offset += 1
+    assert not p.images_stale
+    p.ensembles[1].hi = 40.0
+    assert p.images_stale
+    p.ensembles[1].hi = None
+    # profiles of different depth join in one section, and each stops at its own depth limit
+    from maswapp.core.project import Profile
+    for q, h in zip(p.positions, depth):
+        z = np.arange(0.25, h, 0.5)
+        q.profile = Profile(z, np.tile(200 + z, (3, 1)), np.empty((0, 0)), 0.5, "", h - 1)
+    x, z, v, _ = section.between(p)
+    near = lambda a: v[:, np.abs(x - a).argmin()]
+    assert z[np.isfinite(near(20))].max() > 21 and z[np.isfinite(near(10))].max() < 11.5
+    assert np.nanmax(np.abs(near(20)[z > 0.25] - 200 - z[z > 0.25])) < 1
+
+
+def test_offsets_in_the_header(tmp_path):
+    """A prepared SEG-Y gather without coordinates still has its offsets, unless they were rounded."""
+    from obspy import Stream, Trace
+    from obspy.io.segy.segy import SEGYTraceHeader
+    for name, off in (("even", [5, 6, 7, 8, 9]), ("rounded", [5, 6, 8, 9, 11])):
+        st = Stream()
+        for d in off:
+            t = Trace(np.random.default_rng(d).standard_normal(200).astype(np.float32), dict(delta=0.001))
+            t.stats.segy = {"trace_header": SEGYTraceHeader()}
+            t.stats.segy.trace_header.distance_from_center_of_the_source_point_to_the_center_of_the_receiver_group = d
+            st.append(t)
+        st.write(str(tmp_path / f"{name}.sgy"), format="SEGY", data_encoding=5)
+    (a,), _, note = importers.read_files([str(tmp_path / "even.sgy")])
+    assert a.rx.tolist() == [5, 6, 7, 8, 9] and a.sx == 0 and "only the distance" in note
+    (b,), _, note = importers.read_files([str(tmp_path / "rounded.sgy")])
+    assert not b.located and note == ""
+
+
+def test_source_inside_the_section(base):
+    """Both sides are used, compared with each other, and the longest wavelength follows the distances."""
+    p = copy.copy(base)
+    s = p.shots[len(p.shots) // 2]
+    p.method, p.ensembles, p.image = "single", [Ensemble(s, s.rx.min(), s.rx.max())], replace(p.image, resamples=3)
+    c = tasks.make_images(p).positions[0].curve
+    assert c.forward is not None and c.reverse is not None and c.length == np.ptp(np.abs(s.rx - s.sx)) < np.ptp(s.rx)
+    p.ensembles = [Ensemble(s, 0.0, 3.0)]
+    with pytest.raises(ValueError, match="live receivers"):
+        tasks.make_images(p)
+    p.ensembles = []
+    with pytest.raises(ValueError, match="at least one"):
+        tasks.make_images(p)
 
 
 # ---- two-station CWTCC (Ikeda and Tsuji, 2020) ----

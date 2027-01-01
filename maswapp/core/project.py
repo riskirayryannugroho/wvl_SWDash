@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, fields
 
 import numpy as np
 
-FORMAT = 5      # 1 held the results of both methods together; 3 added preprocessing; 4 added CWTCC; 5 added whiten
+FORMAT = 6      # 1 held the results of both methods together; 3 added preprocessing; 4 added CWTCC; 5 added whiten; 6 added One Ensemble
 
 
 @dataclass
@@ -161,12 +161,64 @@ class InvertSettings:
         return out
 
 
-METHODS = ("zone", "cmpcc", "cwtcc")
-TITLES = {"zone": "Moving Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
+METHODS = ("single", "zone", "cmpcc", "cwtcc")      # in the order of the Method list
+TITLES = {"single": "One Ensemble", "zone": "Moving Zone", "cmpcc": "CMPCC", "cwtcc": "Two-station CWTCC"}
 LENGTH = {"zone": "zone_length", "cmpcc": "max_spacing", "cwtcc": "max_spacing"}
 # settings that not every method uses
 OWN = {"zone": ("zone_length", "min_receivers"), "cmpcc": ("bin_width", "max_spacing", "whiten"),
-       "cwtcc": ("bin_width", "max_spacing", "whiten", "min_spacing", "tomo_smooth")}
+       "cwtcc": ("bin_width", "max_spacing", "whiten", "min_spacing", "tomo_smooth"), "single": ("min_receivers",)}
+# settings that One Ensemble leaves to the choice of the traces
+CHOSEN = ("step", "min_offset", "max_offset", "min_shots")
+
+
+@dataclass
+class Ensemble:
+    """One Ensemble: a record, or a section of it, that gives one curve and one Vs profile."""
+    shot: Shot
+    lo: float = None        # first and last receiver position, m; one None = no limit on that end,
+    hi: float = None        # both None = every trace on the longest side of the source
+    at: float = None        # position of the profile, m; None = middle of the receivers used
+
+    def traces(self):
+        """Live channels of the section (bool)."""
+        s = self.shot
+        live = ~s.dead & np.isfinite(s.rx) & (np.abs(s.data).max(axis=1) > 0)
+        if self.lo is None and self.hi is None:
+            return live & self._longest_side(live)
+        return live & (s.rx >= (-np.inf if self.lo is None else self.lo - 1e-6)) & (s.rx <= (np.inf if self.hi is None else self.hi + 1e-6))
+
+    def _longest_side(self, live):
+        """Channels on the side of the source that reaches the farthest. Equal sides: the one with more receivers, then the right."""
+        off = self.shot.rx - self.shot.sx
+        if not (live & (off < 0)).any() or not (live & (off > 0)).any():
+            return live                     # source at an end, outside the receivers, or without a position
+        reach = [(round(float(np.abs(off[live & on]).max()), 3), int((live & on).sum())) for on in (off <= 0, off >= 0)]
+        return off <= 0 if reach[0] > reach[1] else off >= 0
+
+    def span(self):
+        """First and last receiver used; NaN if there is none."""
+        x = self.shot.rx[self.traces()]
+        return (float(x.min()), float(x.max())) if len(x) else (np.nan, np.nan)
+
+    @property
+    def x(self):
+        """Where the profile goes."""
+        return sum(self.span()) / 2 if self.at is None else self.at
+
+    @property
+    def reach(self):
+        """Range of distances from the source, m: the longest wavelength used. With the source inside the section
+        this is less than its length."""
+        return float(np.ptp(np.abs(self.shot.rx - self.shot.sx)[self.traces()])) if self.traces().any() else 0.0
+
+    def problem(self, least):
+        """Why this section cannot be used, or an empty text."""
+        n = int(self.traces().sum())
+        if n < least:
+            return f"{self.shot.name}: {n} live receivers in the section, and {least} are needed."
+        if len(np.unique(np.round(self.shot.rx[self.traces()], 3))) < n:
+            return f"{self.shot.name}: two receivers share one position."
+        return ""
 
 
 @dataclass
@@ -176,10 +228,17 @@ class Curve:
     auto: np.ndarray            # automatic picks, m/s
     pick: np.ndarray            # picks in use; NaN = no pick
     sd: np.ndarray              # spread when shots are redrawn, m/s
-    count: int                  # shots (Moving Zone), trace pairs (CMPCC) or receiver pairs across the position (CWTCC)
+    count: int                  # shots (Moving Zone), trace pairs (CMPCC), receiver pairs across the position (CWTCC)
+                                # or receivers (One Ensemble)
     shots: int
-    forward: np.ndarray = None  # Moving Zone only: picks from shots on one side
+    forward: np.ndarray = None  # Moving Zone and One Ensemble: picks from shots on one side
     reverse: np.ndarray = None
+    # One Ensemble only, where every position has its own
+    record: str = ""
+    lo: float = 0.0             # first and last receiver used, m
+    hi: float = 0.0
+    spacing: float = 0.0
+    length: float = 0.0         # longest wavelength allowed, m
 
     @property
     def edited(self):
@@ -225,6 +284,7 @@ class Project:
     prep: Preprocess = field(default_factory=Preprocess)
     method: str = "zone"
     results: dict = field(default_factory=lambda: {m: Results() for m in METHODS})
+    ensembles: list = field(default_factory=list)       # of One Ensemble
     smooth_image: bool = False  # show, snap to and track on a smoothed image
     path: str = ""
 
@@ -238,9 +298,20 @@ class Project:
     @property
     def length(self):
         """Longest wavelength allowed: the length of ground one result is made from."""
+        if self.method == "single":
+            return max((q.curve.length for q in self.positions), default=0.0)
         return self.made_with[LENGTH[self.method]]
 
+    def limits(self, curve):
+        """Receiver spacing and longest wavelength allowed behind one curve."""
+        return (curve.spacing, curve.length) if self.method == "single" else (self.spacing, self.length)
+
     # ---- geometry ----
+    def chosen(self):
+        """Ensembles whose record is in use."""
+        active = {id(s) for s in self.active()}
+        return [e for e in self.ensembles if id(e.shot) in active]
+
     def active(self):
         return [s for s in self.shots if s.use and s.located]
 
@@ -258,6 +329,10 @@ class Project:
     # ---- fingerprints ----
     def current_images_key(self):
         other = {k for names in OWN.values() for k in names} - set(OWN[self.method])
+        shots = self.active()
+        if self.method == "single":
+            other |= set(CHOSEN)
+            shots = [e.shot for e in self.chosen()]
         used = {k: v for k, v in asdict(self.image).items() if k not in other}
         if used.get("whiten"):
             del used["whiten"]          # what every file before format 5 did, so its results stay up to date
@@ -265,7 +340,9 @@ class Project:
         filters = self.prep.active()
         if filters:
             h.update(json.dumps(filters, sort_keys=True).encode())
-        for s in self.active():
+        if self.method == "single":
+            h.update(repr([(e.lo, e.hi, e.at) for e in self.chosen()]).encode())
+        for s in shots:
             h.update(s.name.encode())
             h.update(np.array([s.sx, s.dt, s.t0 + s.shift]).tobytes())
             for a in (s.rx, s.dead, s.flip):
@@ -284,7 +361,7 @@ class Project:
     def save(self, path):
         """Write everything to one file; an existing file is replaced only once that worked."""
         arrays, meta = {}, dict(format=FORMAT, image=asdict(self.image), invert=asdict(self.invert), prep=asdict(self.prep), method=self.method,
-                                smooth_image=self.smooth_image, shots=[], results={})
+                                smooth_image=self.smooth_image, shots=[], results={}, ensembles=[])
         for i, s in enumerate(self.shots):
             meta["shots"].append(dict(name=s.name, dt=s.dt, t0=s.t0, use=s.use, shift=s.shift, filtered=s.filtered,
                                       sx=None if np.isnan(s.sx) else s.sx, sz=s.sz))
@@ -292,6 +369,8 @@ class Project:
                 arrays[f"s{i}.{k}"] = getattr(s, k)
             if s.top is not None:
                 arrays.update({f"s{i}.top": s.top, f"s{i}.bottom": s.bottom})
+        number = {id(s): i for i, s in enumerate(self.shots)}
+        meta["ensembles"] = [dict(shot=number[id(e.shot)], lo=e.lo, hi=e.hi, at=e.at) for e in self.ensembles if id(e.shot) in number]
         for m, r in self.results.items():
             if not r.positions:
                 continue
@@ -342,6 +421,7 @@ class Project:
                                 arrays[f"s{i}.rz"], sx, m["sz"], arrays[f"s{i}.dead"],
                                 arrays[f"s{i}.flip"], m["use"], m.get("shift", 0.0), m.get("filtered", True),
                                 arrays.get(f"s{i}.top"), arrays.get(f"s{i}.bottom")))
+        p.ensembles = [Ensemble(p.shots[e["shot"]], e["lo"], e["hi"], e["at"]) for e in meta.get("ensembles", [])]
         if meta["format"] == 1:
             meta["results"], arrays = _split(meta, arrays)
         if meta["format"] < 5:

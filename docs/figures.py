@@ -19,7 +19,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 
 from maswapp.core import geometry, inversion, preprocess, section, synth, tasks  # noqa: E402
 from maswapp.core.demo import demo_project  # noqa: E402
-from maswapp.core.project import TITLES, Project  # noqa: E402
+from maswapp.core.project import TITLES, Ensemble, Project  # noqa: E402
 
 INK, SOFT, GRID = "#191919", "#666666", "#e7e7e7"
 BLUE, ORANGE = "#257de0", "#f47230"
@@ -39,7 +39,11 @@ def true_vs(model, z):
 
 def gather(ax, p, pos):
     """One record behind a result: of those with the most traces that count (drawn dark), the nearest."""
-    used = [(s, *geometry.receivers_used(s, pos.x, p.method, p.image)) for s in p.active()]
+    c = pos.curve
+    if p.method == "single":
+        used = [(e.shot, e.traces(), 0) for e in p.ensembles if (e.shot.name, *e.span()) == (c.record, c.lo, c.hi)]
+    else:
+        used = [(s, *geometry.receivers_used(s, pos.x, p.method, p.image)) for s in p.active()]
     s, on, pairs = min(used, key=lambda u: (-u[1].sum(), abs(u[0].sx - pos.x)))
     d = preprocess.run(s, p.prep, p.image)
     d = d / np.maximum(np.abs(d).max(axis=1, keepdims=True), 1e-30)
@@ -48,11 +52,11 @@ def gather(ax, p, pos):
     end = min(t[-1], 1.3 * off / p.image.vmin)
     for x, trace, dark in zip(s.rx, d, on):
         ax.plot(x + .8 * gap * trace, t, color=INK if dark else "#c9c9c9", lw=.6, zorder=3 if dark else 2)
-    half = {"zone": p.image.zone_length, "cmpcc": p.image.bin_width, "cwtcc": p.image.step}[p.method] / 2
+    half = {"zone": p.image.zone_length, "cmpcc": p.image.bin_width, "cwtcc": p.image.step, "single": c.hi - c.lo}[p.method] / 2
     ax.axvspan(pos.x - half, pos.x + half, color=BLUE, alpha=.12, lw=0)
     ax.plot(s.sx, 0, "*", color=ORANGE, ms=13, clip_on=False, zorder=4)
     ax.set(ylim=(end, 0), xlabel="Position along the line (m)", ylabel="Time (s)")
-    what = f"{on.sum()} receivers in the zone" if p.method == "zone" else \
+    what = f"{on.sum()} receivers in the zone" if p.method == "zone" else f"{on.sum()} receivers in the section" if p.method == "single" else \
         f"{pairs} pairs {'around the midpoint' if p.method == 'cmpcc' else 'across this position'}"
     ax.set_title(f"Input: {s.name}, {what}")
 
@@ -63,14 +67,15 @@ def dispersion(p, pos, demo, path):
     gather(left, p, pos)
     line, ok, error, _ = inversion.inputs(p, pos)
     im = ax.pcolormesh(f, v, c.image, cmap="viridis", vmin=0, vmax=1, shading="nearest", rasterized=True)
-    for lam in (2 * p.spacing, p.length):
+    gap, longest = p.limits(c)
+    for lam in (2 * gap, longest):
         ax.plot(f, f * lam, color="w", lw=1, ls=":")
     ax.errorbar(f[ok], c.pick[ok], error[ok], fmt="o", ms=4, mfc="w", mec=INK, mew=.6, ecolor="w", elinewidth=.8)
     ax.plot(f, line, color=ORANGE, lw=2)
     model = true_ground(pos.x) if demo else None
     if model is not None:
         ax.plot(f, synth.curve(model, f), color=INK, lw=1.4, ls="--")
-    count = f"{c.shots} shots" if p.method == "zone" else f"{c.count} {'receiver ' if p.method == 'cwtcc' else ''}pairs from {c.shots} shots"
+    count = f"{c.shots} shots" if p.method == "zone" else f"{c.count} receivers of {c.record}" if p.method == "single" else f"{c.count} {'receiver ' if p.method == 'cwtcc' else ''}pairs from {c.shots} shots"
     ax.set(xlim=(f[0], f[-1]), ylim=(v[0], v[-1]), xlabel="Frequency (Hz)", ylabel="Phase velocity (m/s)",
            title=f"{TITLES[p.method]} at {pos.x:g} m: {count}")
     fig.colorbar(im, ax=ax, label="Normalised amplitude", pad=.01).outline.set_visible(False)
@@ -116,7 +121,7 @@ def sections(p, demo, path):
     n = 2 if demo else 1
     fig, axes = plt.subplots(n, 1, figsize=(10, 2.3 * n + 1), sharex=True, squeeze=False, layout="constrained")
     axes = axes[:, 0]
-    look = dict(cmap="viridis", vmin=lo, vmax=hi, shading="nearest", rasterized=True)
+    look = dict(cmap="jet", vmin=lo, vmax=hi, shading="nearest", rasterized=True)
     if demo:
         t = np.array([true_vs(synth.LEFT if a < 48 else synth.RIGHT, z) for a in x]).T
         axes[0].pcolormesh(x, z, t, **look)
@@ -141,7 +146,7 @@ def accuracy(p):
         if 12 <= q.x <= 84:
             w = np.clip((q.x - 48) / 4 + .5, 0, 1)          # the ground changes over 4 m, as in synth.make
             c = q.curve.pick
-            ok = np.isfinite(c) & (c / f >= 2 * p.spacing) & (c / f <= p.length)
+            ok = np.isfinite(c) & (c / f >= 2 * p.limits(q.curve)[0]) & (c / f <= p.limits(q.curve)[1])
             off[int(abs(q.x - 48) <= 12) + int(abs(q.x - 48) < 4)].append(np.abs(c * ((1 - w) / left + w / right) - 1)[ok])
     for where, e in zip(("over 12 m from the change", "4 to 12 m from it", "under 4 m from it"), off):
         mid, high = 100 * np.percentile(np.concatenate(e), [50, 90])
@@ -169,6 +174,11 @@ def main():
         if len(sys.argv) > 1:
             p.method = sys.argv[1]
             name = f"demo-{p.method}"
+        if p.method == "single":            # 24 receivers of each record, from 5 m after the source, as a moving spread gives
+            for s in p.shots:
+                far = s.rx[s.rx >= s.sx + 5 - 1e-6][:24]
+                if len(far) == 24:
+                    p.ensembles.append(Ensemble(s, far[0], far[-1]))
         tasks.apply_images(p, tasks.make_images(p))
         tasks.apply_profiles(p, tasks.make_profiles(p))
         accuracy(p)

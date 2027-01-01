@@ -41,8 +41,7 @@ def between(project, across=8, down=4):
         return np.array([]), np.array([]), np.empty((0, 0)), np.empty((0, 0))
     step = project.made_with["step"]
     at, q0 = np.array([g[0] for g in got]), got[0][1].z
-    zs = min((q.z for _, q in got), key=len)        # equal unless single positions used another depth
-    pct = np.array([np.percentile(q.vs[:, :len(zs)], [50, 16, 84], axis=0) for _, q in got])
+    zs = max((q.z for _, q in got), key=len)
     limit = np.array([q.zmax for _, q in got])
     x = np.arange(at[0] - step / 2, at[-1] + step / 2 - 1e-9, step / across) + step / across / 2
     dz = q0[1] - q0[0]
@@ -54,7 +53,8 @@ def between(project, across=8, down=4):
     else:
         left, right = j - 1, j
         w = ((x - at[left]) / (at[right] - at[left])).clip(0, 1)
-    fine = np.array([[np.interp(z, zs, a) for a in p] for p in pct])       # (profiles, 3, z)
+    # (profiles, 3, z). A profile that ends above the others keeps its last value; its depth limit hides the rest
+    fine = np.array([[np.interp(z, q.z, a) for a in np.percentile(q.vs, [50, 16, 84], axis=0)] for _, q in got])
     v = (fine[left] * (1 - w)[:, None, None] + fine[right] * w[:, None, None]).transpose(1, 2, 0)
     deep = limit[left] * (1 - w) + limit[right] * w
     show = z[:, None] <= deep
@@ -114,29 +114,31 @@ def export(project, folder):
             w.writerows([["" if isinstance(v, float) and np.isnan(v) else v for v in r] for r in rows])
         return name
 
-    curves, profiles, summary = [], [], []
+    curves, profiles, summary, single = [], [], [], project.method == "single"
+    more = ["record", "first_receiver_m", "last_receiver_m"] if single else []
     trust, old = checks(project), stale(project)
     for i, (p, t) in enumerate(zip(project.positions, trust)):
         c, q = p.curve, p.profile
+        source = [c.record, c.lo, c.hi] if single else []
         v, ok = inversion.inputs(project, p)[:2]
         curves += [[p.x, float(f[k]), round(float(c.pick[k]), 2), round(float(v[k]), 2), round(float(c.sd[k]), 2),
-                    "yes" if ok[k] else "no", "yes" if c.pick[k] != c.auto[k] else "no"]
+                    "yes" if ok[k] else "no", "yes" if c.pick[k] != c.auto[k] else "no", *source]
                    for k in range(len(f)) if np.isfinite(c.pick[k])]
         row = [p.x, c.shots, *(round(float(v), 2) for v in t)]
         if q is not None:
             a = np.percentile(q.vs, [50, 16, 84], axis=0)
-            profiles += [[p.x, float(q.z[k]), *(round(float(v), 1) for v in a[:, k]), "yes" if q.z[k] <= q.zmax else "no"]
+            profiles += [[p.x, float(q.z[k]), *(round(float(v), 1) for v in a[:, k]), "yes" if q.z[k] <= q.zmax else "no", *source]
                          for k in range(len(q.z))]
             v30 = mean_vs(q, 30.0)
             row += [round(q.misfit, 2), len(q.vs), round(q.zmax, 1), round(float(v30[0]), 1) if v30 else "",
                     "yes" if p.use else "no", "yes" if i in old else "no"]
-        summary.append(row)
+        summary.append(row + [""] * (10 - len(row)) + source if single else row)
     names = [
         write("dispersion_curves.csv", ["x_m", "frequency_hz", "picked_m_s", "inverted_m_s", "sd_m_s",
-                                        "used_in_inversion", "picked_by_hand"], curves),
-        write("vs_profiles.csv", ["x_m", "depth_m", "vs_median_m_s", "vs_p16_m_s", "vs_p84_m_s", "above_depth_limit"], profiles),
+                                        "used_in_inversion", "picked_by_hand", *more], curves),
+        write("vs_profiles.csv", ["x_m", "depth_m", "vs_median_m_s", "vs_p16_m_s", "vs_p84_m_s", "above_depth_limit", *more], profiles),
         write("positions.csv", ["x_m", "shots", "uncertainty_pct", "forward_reverse_pct", "misfit", "models", "depth_limit_m",
-                                "vs30_m_s", "in_section", "out_of_date"], summary)]
+                                "vs30_m_s", "in_section", "out_of_date", *more], summary)]
     from .. import __version__
     with open(os.path.join(folder, "settings.json"), "w", encoding="utf-8") as h:
         json.dump(dict(app_version=__version__, method=TITLES[project.method], images_made_with=project.made_with,
