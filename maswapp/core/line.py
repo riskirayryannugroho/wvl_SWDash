@@ -15,6 +15,15 @@ class Line:
     live: np.ndarray       # (ns, nr) bool; False where the shot has no usable trace
 
 
+def spectra(shot, prep, image, freqs):
+    """Spectra (channels, nf) of one preprocessed record, and which channels are usable."""
+    if freqs[-1] >= 0.5 / shot.dt:
+        raise ValueError(f"{shot.name} is sampled too coarsely for {freqs[-1]:g} Hz")
+    d = preprocess.run(shot, prep, image)
+    wave = np.exp(-2j * np.pi * shot.times[:, None] * freqs[None])
+    return d @ wave * shot.dt, ~shot.dead & (np.abs(d).max(axis=1) > 0)
+
+
 def build(project):
     """Spectra of all active shots. Roll-along works because each shot fills only its own stations."""
     p, shots = project.image, project.active()
@@ -23,16 +32,10 @@ def build(project):
     spec = np.zeros((len(shots), len(rx), len(freqs)), complex)
     live = np.zeros((len(shots), len(rx)), bool)
     for k, s in enumerate(shots):
-        if freqs[-1] >= 0.5 / s.dt:
-            raise ValueError(f"{s.name} is sampled too coarsely for {freqs[-1]:g} Hz")
         at = np.searchsorted(rx, np.round(s.rx, 3))
         if len(np.unique(at)) < len(at):
             raise ValueError(f"{s.name}: two receivers share one position")
-        d = preprocess.run(s, project.prep, p)
-        ok = ~s.dead & (np.abs(d).max(axis=1) > 0)
-        wave = np.exp(-2j * np.pi * s.times[:, None] * freqs[None])
-        spec[k, at] = d @ wave * s.dt
-        live[k, at] = ok
+        spec[k, at], live[k, at] = spectra(s, project.prep, p, freqs)
     return Line(freqs, rx, np.array([s.sx for s in shots]), spec, live)
 
 

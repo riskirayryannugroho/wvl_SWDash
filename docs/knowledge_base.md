@@ -33,7 +33,8 @@ Made by Ray on 22 to 24 December 2026.
 | Moving Zone | One dispersion image per shot for a fixed group of receivers, then stacked |
 | CMPCC | The procedure of Hayashi and Suzuki (2004). Revised against the full paper on 24 December 2026, at Ray's request |
 | Two-station CWTCC | The method of Ikeda and Tsuji (2020), added as a third option |
-| Choice of method | Moving Zone, CMPCC and Two-station CWTCC are options. The app shows one at a time and does not compare them |
+| One Ensemble | One shot gather or a section of it gives one curve and one profile. Also for normal shot gathers prepared outside the app, one file per profile (Ray, 1 January 2027) |
+| Choice of method | Moving Zone, CMPCC, Two-station CWTCC and One Ensemble are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools that suit active-shot MASW |
 | Vs section page | Each 1D profile is shown or hidden by clicking. The 1D Vs before and after inversion can be switched on and off, and the inversion is drawn step by step (Ray, 28 December 2026). The section is at true scale (1:1) unless changed (Ray, 29 December 2026) |
@@ -166,9 +167,22 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 
 **Weak points:** it leans on the CMPCC curve for the whole cycles, so a wrong CMPCC curve can shift a pair by one cycle. It needs shots at offsets of at least the pair spacing. The smoothing of the tomography also lowers the uncertainty, so do not compare uncertainties between methods.
 
+### One Ensemble
+
+1. Take one record, or the traces between two chosen receivers.
+2. Make the phase-shift image, and pick the curve.
+3. Place the profile at the middle of the receivers used, or at a typed position.
+
+Park et al. (1999) make a curve and a Vs profile from a single gather, so the method is well established. It is the same calculation as one shot of Moving Zone, which a test checks.
+
+- **Longest wavelength:** the range of distances from the source. With the source inside the section this is less than the section length.
+- **Uncertainty:** 40 redraws of the receivers, which is our own choice. It misses errors that come from the shot, such as the near field or sideways change.
+- **Limits that do not apply:** *Smallest offset*, *Largest offset* and *Least number of shots*, because the user chooses the traces. The page warns when the nearest receiver is under 3 spacings from the source (Foti et al., 2018, advise 3 to 5).
+- **Prepared gathers:** only normal shot gathers. Correlated gathers such as CMPCC would need the trace position read as a pair spacing, which is not built. Finished dispersion curves cannot be imported yet either.
+
 ### Image and picking
 
-- The image is the phase-shift transform of Park et al. (1998), used for Moving Zone and CMPCC.
+- The image is the phase-shift transform of Park et al. (1998), used for Moving Zone, CMPCC and One Ensemble.
 - Picking starts at the clearest frequency and follows the ridge both ways, with at most 12% change of velocity per frequency step.
 - **Uncertainty** is the spread of the automatic picks when whole shots are redrawn at random (40 times by default). It does not change when a pick is moved by hand.
 - **Wavelength limits:** only picks between two receiver spacings and the zone length (or the largest pair spacing) are inverted. Shorter waves alias.
@@ -259,6 +273,20 @@ The same run, on the stretch from 12 to 84 m. The first version of this table wa
 | Vs, 4 to 12 m from it (4 profiles only) | 3.2%, 23% | 4.7%, 24% | 2.1%, 15% |
 
 **Read this with care.** The demo line adds up the local wavenumber along a straight path, which is exactly what the tomography assumes. It has no reflections from the change, no higher modes and no near field. The paper reports the same gain with full elastic modelling, which we have not repeated.
+
+### Demo line: One Ensemble
+
+24 receivers of each record, starting about 5 m after the source, as a moving spread would give (`uv run docs/figures.py single`):
+
+| Error (median, and exceeded by one value in ten) | One Ensemble | Moving Zone |
+| --- | --- | --- |
+| Phase velocity, over 12 m from the change | 0.7%, 4.8% | 0.4%, 1.4% |
+| Phase velocity, 4 to 12 m from it | 2.6%, 8.3% | 2.2%, 6.9% |
+| Phase velocity, under 4 m from it | 10.5%, 36% | 6.2%, 11.6% |
+| Vs, away from the change | 1.9%, 12% | 1.4%, 13% |
+| Band holds the true Vs | 75% of 194 cells | 72% of 223 cells |
+
+Stacking shots mainly removes the large errors of the picks. The Vs errors are close, but the two rows cover different positions.
 
 ### CMPCC against the example of the paper
 
@@ -404,7 +432,7 @@ This is a reading of the licences, not legal advice.
 - **To add an inversion engine,** write a function like `evodcinv_engine` in `inversion.py` and add it to `ENGINES`. Call its `report` now and then to feed the live view.
 - **When an engine's results change,** raise the number in `key()` in `inversion.py`. Saved profiles then show as out of date.
 - **To add a filter,** put its settings in `Preprocess` in `project.py`, list them in `active()` so that images made without it show as out of date, and apply it in `run()` in `preprocess.py`.
-- **When the project file changes,** raise `FORMAT` in `project.py` and keep the older formats readable. Format 5 is in use, and formats 1 to 4 still open.
+- **When the project file changes,** raise `FORMAT` in `project.py` and keep the older formats readable. Format 6 is in use, and formats 1 to 5 still open.
 - **After any change to imaging, picking or inversion,** compare the demo accuracy with [section 5](#5-test-results).
 - **With every change,** write it in `CHANGELOG.md` under *Unreleased*. Correct this page when a decision, a test result or a limit changes.
 
@@ -482,6 +510,7 @@ On 24 December 2026 every DOI below was looked up in Crossref or DataCite, and i
 | Vs, Vp | Shear-wave and compressional-wave velocity |
 | Vs30 | Travel-time average of Vs over the top 30 m |
 | Dispersion curve | Phase velocity of the surface wave at each frequency |
+| Ensemble | One shot gather, or a chosen section of it |
 | Fundamental mode | The slowest surface wave that can exist at a frequency; faster ones are higher modes |
 | CMPCC | Common-midpoint cross-correlation |
 | CWTCC | Continuous wavelet transform cross-coherence, measured between two stations |

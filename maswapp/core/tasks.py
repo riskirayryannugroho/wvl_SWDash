@@ -38,6 +38,10 @@ def _image(args):
     return imaging.image_position(_LINE, *args)
 
 
+def _single(args):
+    return imaging.image_ensemble(*args)
+
+
 def _pairs(args):
     return twostation.midpoint_group(_LINE, _WIDE, _WAVELETS, *args)
 
@@ -96,6 +100,8 @@ def make_images(project, progress=lambda a, b: None, cancelled=lambda: False):
         raise ValueError(" ".join(bad))
     if not project.active():
         raise ValueError("No shot has a complete geometry yet.")
+    if project.method == "single":
+        return _make_single(project, key, progress, cancelled)
     line = lines.build(project)
     vels = np.arange(p.vmin, p.vmax + p.dv / 2, p.dv)
     if project.method == "cwtcc" and not 0 < p.min_spacing <= p.max_spacing:
@@ -122,6 +128,33 @@ def make_images(project, progress=lambda a, b: None, cancelled=lambda: False):
     if not out:
         raise ValueError(f"No position has enough shots for {TITLES[project.method]}. Lower the least number of shots, or widen the offsets.")
     return Results(out, line.freqs, vels, key, made, dx)
+
+
+def _make_single(project, key, progress, cancelled):
+    p, chosen = project.image, project.chosen()
+    if not chosen:
+        raise ValueError("Add at least one ensemble first.")
+    bad = [t for t in (e.problem(p.min_receivers) for e in chosen) if t]
+    if bad:
+        raise ValueError("\n".join(bad[:8]) + (f"\n…and {len(bad) - 8} more" if len(bad) > 8 else ""))
+    freqs, vels = np.arange(p.fmin, p.fmax + p.df / 2, p.df), np.arange(p.vmin, p.vmax + p.dv / 2, p.dv)
+    spec, jobs = {}, []
+    for e in chosen:
+        s, on = e.shot, e.traces()
+        if id(s) not in spec:
+            spec[id(s)] = lines.spectra(s, project.prep, p, freqs)[0]
+        jobs.append((e.x, e.span(), s.name, spec[id(s)][on], (s.rx - s.sx)[on], freqs, p, vels))
+    out = _run(_pool(len(jobs)), _single, jobs, progress, cancelled)
+    if out is None:
+        return None
+    out.sort(key=lambda q: q.x)
+    taken = set()
+    for q in out:                       # a section has room for one profile per place: the first one added
+        q.use = round(q.x, 2) not in taken
+        taken.add(round(q.x, 2))
+    made, xs = asdict(p), sorted(taken)
+    made["step"] = float(np.median(np.diff(xs))) if len(xs) > 1 else out[0].curve.hi - out[0].curve.lo
+    return Results(out, freqs, vels, key, made, project.receiver_spacing())
 
 
 def apply_images(project, result):

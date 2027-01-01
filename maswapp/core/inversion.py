@@ -120,7 +120,7 @@ def curve(project, pos):
     """The curve to invert: picks inside the wavelength limits, smoothed as set. NaN elsewhere."""
     from .imaging import reliable
     c = pos.curve
-    ok = reliable(project.freqs, c.pick, project.spacing, project.length)
+    ok = reliable(project.freqs, c.pick, *project.limits(c))
     return smooth_curve(project.freqs, np.where(ok, c.pick, np.nan), errors(project, c), project.invert.curve_smoothing)
 
 
@@ -143,7 +143,7 @@ def errors(project, c):
 def inputs(project, pos):
     """What goes into the inversion: (velocities, mask, error, depth)."""
     v = curve(project, pos)
-    return v, np.isfinite(v), errors(project, pos.curve), project.invert.depth or project.length / 2
+    return v, np.isfinite(v), errors(project, pos.curve), project.invert.depth or project.limits(pos.curve)[1] / 2
 
 
 def _hash(*parts):

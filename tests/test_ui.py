@@ -331,6 +331,60 @@ def test_profiles_toggle(win):
     win.state.profiles.emit()
 
 
+def test_one_ensemble(win):
+    """Drag a section, add it, type its position, add whole records, and go from images to a section."""
+    page, p = win.dispersion_page, win.state.project
+    win.tabs.setCurrentWidget(page)
+    win.method.setCurrentIndex(3)
+    pump(0.3)
+    assert p.method == "single" and page.ensembles.isVisibleTo(page) and not page.go.isEnabled()
+    assert not page.forms[3].w["step"].isVisibleTo(page) and page.input.count() == len(p.active())
+    page.input.setCurrentIndex(1)
+    s = p.shots[1]
+    page.band.setRegion((s.sx + 5, s.sx + 28))
+    pump()
+    page._add()
+    assert [(e.shot is s, *e.span()) for e in p.ensembles] == [(True, s.sx + 5.5, s.sx + 27.5)] or p.ensembles[0].traces().sum() == 24
+    assert page.go.isEnabled() and f"{p.ensembles[0].x:g} m" in page.where.text()
+    page.input.setCurrentIndex(3)                       # only looked at: nothing is added
+    assert page.row == -1 and len(p.ensembles) == 1
+    page.list.setCurrentCell(0, 0)
+    assert page.input.currentData() == 1 and page.row == 0
+    page.list.item(0, 3).setText("20,5")
+    pump()
+    assert p.ensembles[0].at == 20.5
+    page.list.item(0, 3).setText("")
+    pump()
+    assert p.ensembles[0].at is None
+    drag(page.traces, (p.ensembles[0].span()[1], 0.2), (60, 0.2))           # the edge of the band, by mouse
+    assert abs(p.ensembles[0].span()[1] - 60) <= 1
+    page._add_all()
+    assert len(p.ensembles) == 1 + len(p.active())
+    for r in range(len(p.ensembles) - 1, 2, -1):
+        page.list.setCurrentCell(r, 0)
+        page._remove()
+    assert len(p.ensembles) == 3
+    win.make_images()
+    wait(win)
+    assert len(p.positions) == 3 and sum(q.use for q in p.positions) == 2 and "share their position" in win.what.text()
+    for i in range(3):
+        win.state.select(i)
+        pump()
+        c = p.positions[i].curve
+        assert c.record in page.image.w.plotItem.titleLabel.text and p.ensembles[page.row].span() == (c.lo, c.hi)
+    win.tabs.setCurrentIndex(0)
+    assert "One Ensemble" in win.geometry_page.cover.plotItem.titleLabel.text
+    win.tabs.setCurrentWidget(win.section_page)
+    i = next(i for i, q in enumerate(p.positions) if not q.use)
+    win.invert(None)
+    wait(win)
+    win.section_page.table.item(i, 2).setCheckState(Qt.Checked)
+    pump()
+    assert p.positions[i].use and sum(q.use for q in p.positions) == 2
+    win.method.setCurrentIndex(0)
+    assert not page.ensembles.isVisibleTo(page) and page.forms[3].w["step"].isVisibleTo(page)
+
+
 def test_invert_save_open(win, tmp_path):
     win.invert([1])
     wait(win)

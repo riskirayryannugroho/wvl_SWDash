@@ -223,8 +223,11 @@ def receivers_used(shot, x, method, p):
 
 def coverage(project):
     """What the present settings would give: positions, and shots per zone, trace pairs
-    per midpoint, or receiver pairs across each position."""
+    per midpoint, receiver pairs across each position, or receivers per ensemble."""
     st, p, m = project.stations(), project.image, project.method
+    if m == "single":
+        got = sorted((e.x, int(e.traces().sum())) for e in project.chosen() if e.traces().any())
+        return np.array([g[0] for g in got]), np.array([g[1] for g in got], int)
     if len(st) < 2 or min(p.step, getattr(p, LENGTH[m])) <= 0:
         return np.array([]), np.array([])
     x = positions(st, p, m)

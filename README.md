@@ -1,6 +1,6 @@
 # WVL SWDash
 
-Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Three methods are available: Moving Zone, CMPCC and two-station CWTCC.
+Desktop app that turns active-shot MASW records into a 2D shear-wave velocity (Vs) section and shows how far the result can be trusted. Four methods are available: Moving Zone, CMPCC, two-station CWTCC and One Ensemble.
 
 ![The app with the Vs section of the demo line](docs/app-section.png)
 
@@ -55,13 +55,16 @@ These two files only start the app. They install nothing and need neither uv nor
 
 ## Choose a method
 
-Pick **Moving Zone**, **CMPCC** or **Two-station CWTCC** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
+Pick **Moving Zone**, **CMPCC**, **Two-station CWTCC** or **One Ensemble** at the top right. Every page then shows that method only. Each method keeps its own images, picks and profiles, so you can switch without losing work.
 
 | Method | How it makes one dispersion image |
 | --- | --- |
 | Moving Zone | One image per shot for a fixed group of receivers, normalised and stacked |
 | CMPCC | Trace pairs are correlated, grouped by midpoint, stacked by spacing, then transformed (Hayashi and Suzuki, 2004) |
 | Two-station CWTCC | A curve is measured between single pairs of receivers in the time-frequency domain, and tomography turns all pairs into one curve per position (Ikeda and Tsuji, 2020) |
+| One Ensemble | One shot gather, or a section of it that you choose, is transformed on its own |
+
+One Ensemble is the simplest, and the one for gathers prepared in other software. With only one shot, it gives the weakest check on the result.
 
 Two-station CWTCC is meant for ground that changes along the line. It takes several times longer than the others.
 
@@ -124,6 +127,12 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 3. **Dispersion.** Make the images. Each position shows its input shot gather beside the dispersion curve; step through the shots with the arrows. The blue trace shows where the 1D profile of this position will be. With CMPCC and Two-station CWTCC you can also show the stacked correlations. Choose the colour map and the smoothing. Correct the picks by dragging, erase them, or track the ridge again from a clicked point.
    ![Picking on the dispersion page](docs/app-dispersion.png)
 
+   With **One Ensemble**, first choose what each profile is made from:
+   - Pick a record, drag the edges of the shaded section, and press **Add this section**. Repeat for other records or sections.
+   - For gathers prepared elsewhere, with one file per profile, import them and press **Add every record**. Type or paste where each profile belongs under *Profile at*. Otherwise it goes to the middle of the receivers.
+
+   ![Choosing ensembles on the dispersion page](docs/app-one-ensemble.png)
+
 4. **Vs section.** Click a column, or tick it in the table, to show or hide its 1D profile. Up to eight can be shown together.
    - **Before inversion** shows the Vs read straight off the picks (dashed), and **After inversion** the calculated one. Either can be switched off.
    - While the inversion runs, the 1D graph follows it step by step, starting with the chosen position.
@@ -135,7 +144,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
 
 ## How the methods work
 
-All three methods start from the preprocessed records and end with one dispersion curve per position, which goes into the same inversion. They differ in what they measure and in how they combine the shots.
+The methods start from the preprocessed records and end with one dispersion curve per position, which goes into the same inversion. They differ in what they measure and in how they combine the shots.
 
 | | Moving Zone | CMPCC | Two-station CWTCC |
 | --- | --- | --- | --- |
@@ -145,9 +154,11 @@ All three methods start from the preprocessed records and end with one dispersio
 | Longest wavelength inverted | Zone length | Largest pair spacing | Largest pair spacing |
 | Main reference | Park et al. (1998), Neducza (2007), Socco et al. (2009) | Hayashi and Suzuki (2004) | Ikeda and Tsuji (2020) |
 
+One Ensemble is not in the table because it combines no shots. It is described [below](#one-ensemble).
+
 ### The phase-shift image
 
-Moving Zone and CMPCC turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
+Moving Zone, CMPCC and One Ensemble turn traces into an image with the phase-shift transform (Park et al., 1998). For each frequency $f$ and each trial velocity $c$, every trace is shifted back by its travel time and the traces are added up:
 
 ```math
 A(f, c) = \frac{1}{N}\left|\sum_{n=1}^{N} e^{\,2\pi i f x_n / c}\ \frac{U_n(f)}{|U_n(f)|}\right|
@@ -214,9 +225,20 @@ CWTCC stands for continuous wavelet transform cross-coherence. A cross-coherence
 
 **References:** Ikeda and Tsuji (2020), who build on the wavelet method of Holschneider et al. (2005). The app differs from the paper in some steps, such as the range of pair spacings and less weight for pairs that disagree with the rest. The [knowledge base](docs/knowledge_base.md#two-station-cwtcc) lists every difference.
 
+### One Ensemble
+
+1. Take one record, or the section of it between two chosen receivers.
+2. Make one phase-shift image from those traces, and pick the curve.
+3. Place the result at the middle of the receivers used (Luo et al., 2009), or where you say.
+4. Repeat for other records or sections, and join the profiles into a 2D section.
+
+This is the classic form of MASW: Park et al. (1999) take a dispersion curve and a Vs profile from a single shot gather.
+
+**Good to know:** a short section shows more change along the line but reaches less depth. Keep the nearest receiver 3 to 5 receiver spacings from the source. Foti et al. (2018) advise at least one shot at each end of the receivers, because curves that differ point to ground that changes sideways. With one shot inside the section, *Show forward and reverse* compares its two sides.
+
 ### From the curve to Vs
 
-The three methods share the inversion. evodcinv searches for layered models with a competitive particle swarm (Luu et al., 2018). disba calculates their curves with the matrix method of Dunkin (1965), taken from Computer Programs in Seismology (Herrmann, 2013). Every model that fits within the error is then sampled evenly (Goodman and Weare, 2010; ter Braak, 2006). The profile is the median of these models. The depth limit is half the longest wavelength used (Foti et al., 2018).
+The methods share the inversion. evodcinv searches for layered models with a competitive particle swarm (Luu et al., 2018). disba calculates their curves with the matrix method of Dunkin (1965), taken from Computer Programs in Seismology (Herrmann, 2013). Every model that fits within the error is then sampled evenly (Goodman and Weare, 2010; ter Braak, 2006). The profile is the median of these models. The depth limit is half the longest wavelength used (Foti et al., 2018).
 
 ### References
 
@@ -232,6 +254,7 @@ The three methods share the inversion. evodcinv searches for layered models with
 - Luu, K., Noble, M., Gesret, A., Belayouni, N., and Roux, P.-F. (2018). [A parallel competitive Particle Swarm Optimization for non-linear first arrival traveltime tomography and uncertainty quantification](https://doi.org/10.1016/j.cageo.2018.01.016). *Computers & Geosciences*, 113, 81–93.
 - Neducza, B. (2007). [Stacking of surface waves](https://doi.org/10.1190/1.2431635). *Geophysics*, 72(2), V51–V58.
 - Park, C. B., Miller, R. D., and Xia, J. (1998). [Imaging dispersion curves of surface waves on multi-channel record](https://doi.org/10.1190/1.1820161). *SEG Technical Program Expanded Abstracts*, 1377–1380.
+- Park, C. B., Miller, R. D., and Xia, J. (1999). [Multichannel analysis of surface waves](https://doi.org/10.1190/1.1444590). *Geophysics*, 64(3), 800–808.
 - Socco, L. V., Boiero, D., Foti, S., and Wisén, R. (2009). [Laterally constrained inversion of ground roll from seismic reflection records](https://doi.org/10.1190/1.3223636). *Geophysics*, 74(6), G35–G45.
 - ter Braak, C. J. F. (2006). [A Markov Chain Monte Carlo version of the genetic algorithm Differential Evolution: easy Bayesian computing for real parameter spaces](https://doi.org/10.1007/s11222-006-8769-1). *Statistics and Computing*, 16(3), 239–249.
 
@@ -241,13 +264,13 @@ The [knowledge base](docs/knowledge_base.md#13-references) lists further reading
 
 | Shown | Meaning |
 | --- | --- |
-| Uncertainty of a pick | Spread of the automatic picks when the shots are redrawn at random. It stays the same when a pick is moved by hand. |
+| Uncertainty of a pick | Spread of the automatic picks when the shots are redrawn at random. One Ensemble redraws the receivers, so it cannot show an error that comes from its single shot. It stays the same when a pick is moved by hand. |
 | Smooth curve | Penalised least squares along log frequency, weighted by the uncertainty. The line goes into the inversion, the picks stay. |
 | Smooth image | A light blur for viewing, snapping and tracking. Automatic picks come from the original image. |
 | Interpolated section | Linear between the profiles, for display only. Triangles mark the calculated profiles. |
 | Smoothed section | A blur with a set width (standard deviation, in metres) sideways and in depth, for display only. It hides sharp steps, so look at the section without it as well. |
 | Vs before inversion | Each picked phase velocity at a third of its wavelength. A rough guide only, and the inversion does not start from it. Ikeda and Tsuji (2020) build their starting model with a one-third wavelength transform. |
-| Filled picks | Wavelength between two receiver spacings and the zone length (Moving Zone) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
+| Filled picks | Wavelength between two receiver spacings and the zone length (Moving Zone), the range of distances from the source (One Ensemble) or the largest pair spacing (CMPCC and Two-station CWTCC). Only these are inverted. |
 | Band around a Vs profile | Middle 68% of the models that fit the curve within its error, sampled evenly |
 | Depth limit | Half the longest wavelength used |
 | Vs30 | Given only where the depth limit reaches 30 m |

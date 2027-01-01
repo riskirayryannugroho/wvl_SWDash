@@ -211,13 +211,19 @@ class GeometryPage(QWidget):
         zone = p.method == "zone"
         w.clear()
         w.setTitle(f"{TITLES[p.method]} coverage with the present settings", color=style.INK, size="10pt")
-        w.setLabel("left", {"zone": "Shots per zone", "cmpcc": "Pairs per midpoint", "cwtcc": "Receiver pairs across"}[p.method])
+        w.setLabel("left", {"zone": "Shots per zone", "cmpcc": "Pairs per midpoint", "cwtcc": "Receiver pairs across",
+                            "single": "Receivers used"}[p.method])
         if len(x):
-            w.addItem(pg.BarGraphItem(x=x, height=count, width=0.85 * p.image.step, pen=pg.mkPen(None), brush=style.BLUE))
+            w.addItem(pg.BarGraphItem(x=x, height=count, width=0.85 * self._width(x, p), pen=pg.mkPen(None), brush=style.BLUE))
             w.setYRange(0, max(count.max(), 1) * 1.05, padding=0)
             if zone:
                 w.addItem(pg.InfiniteLine(p.image.min_shots, angle=0, pen=pg.mkPen(style.RED, style=Qt.DashLine), label="least",
                                           labelOpts=dict(position=0.03, color=style.RED)))
+
+    @staticmethod
+    def _width(x, p):
+        gaps = np.diff(np.unique(np.round(x, 2)))
+        return p.image.step if p.method != "single" or not len(gaps) else gaps.min()
 
     def _check(self):
         self.issues.clear()

@@ -67,6 +67,16 @@ def _usable(rx, sx):
     return rx, sx
 
 
+def _offsets(values, scale):
+    """Source-receiver distances of a gather prepared elsewhere, or None. The header holds whole numbers, so uneven
+    steps mean that they were rounded and cannot be used."""
+    d = np.array(values, float) * scale
+    steps = np.diff(d)
+    if len(d) < 3 or steps[0] == 0 or not np.allclose(steps, steps[0], rtol=0.01):
+        return None
+    return d
+
+
 def _segy(st, name, fmt):
     groups = {}
     for t in st:
@@ -82,10 +92,16 @@ def _segy(st, name, fmt):
         gx = np.array([[x.group_coordinate_x, x.group_coordinate_y] for x in h], float) * k
         s = np.array([h[0].source_coordinate_x, h[0].source_coordinate_y], float) * k
         rx, sx = _usable(gx[:, 0], s[0])
+        offsets = None
+        if np.isnan(rx).all():
+            offsets = _offsets([x.distance_from_center_of_the_source_point_to_the_center_of_the_receiver_group for x in h], k)
+            if offsets is not None:
+                rx, sx = offsets, 0.0
         rz = np.array([x.receiver_group_elevation for x in h], float) * e
         shot = Shot(name if len(groups) == 1 else f"{name} #{rec}", data, dt,
                     h[0].delay_recording_time / 1000.0, rx, rz, sx,
                     h[0].surface_elevation_at_source * e)
+        shot.offsets_only = offsets is not None
         if np.ptp(gx[:, 1]) > 0 and len(np.unique(gx, axis=0)) == len(gx):
             shot.map = gx, s                    # real map coordinates: see read_files
         out.append(shot)
@@ -105,6 +121,13 @@ def read_files(paths):
         _project(mapped)
         note = ("Map coordinates were projected onto one straight line that starts at the first receiver. "
                 "Import all files of a line together, so that they share it.")
+    bare = [s for s in shots if getattr(s, "offsets_only", False)]
+    if bare:
+        x = bare[0].rx
+        note = (f"{note}\n\n" if note else "") + (
+            f"{len(bare)} records hold only the distance from source to receiver, so their source is put at 0 m "
+            f"({bare[0].name}: receivers from {x[0]:g} to {x[-1]:g} m). Check these distances. They are enough for One Ensemble, where you "
+            "type the place of each profile. The other methods need real positions.")
     return shots, failed, note
 
 

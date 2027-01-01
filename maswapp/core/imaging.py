@@ -29,6 +29,22 @@ def image_position(line, x, method, p, vels, spacing):
     return Position(float(x), c)
 
 
+def image_ensemble(x, span, record, spec, offset, freqs, p, vels):
+    """One Ensemble: spec (receivers, nf) at signed distances from the source. With one shot there are no others
+    to redraw, so the spread of the picks comes from redrawing the receivers."""
+    d = np.abs(offset)
+    gap = float(np.median(np.diff(np.sort(offset))))
+    terms = m.single_terms(spec, d, freqs, vels)
+    c = _curve(lambda w=None: m.single_image(terms, w), len(d), freqs, vels, p.resamples, 2 * gap)
+    c.count, c.shots, c.record, (c.lo, c.hi) = len(d), 1, record, span
+    c.spacing, c.length = gap, float(np.ptp(d))
+    sides = (("forward", offset >= 0), ("reverse", offset <= 0))
+    if all(on.sum() >= p.min_receivers for _, on in sides):
+        for name, on in sides:
+            setattr(c, name, m.pick(m.single_image(terms[:, on]), freqs, vels, shortest=2 * gap))
+    return Position(float(x), c)
+
+
 def cmp_gather(line, x, p):
     """The stacked correlations of one midpoint as traces, ordered by spacing: what CMPCC images.
     Returns spacings (n,), lag times (nt,) and traces (n, nt)."""

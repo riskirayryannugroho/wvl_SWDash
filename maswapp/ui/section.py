@@ -13,7 +13,7 @@ from .common import Form, MapChoice, button, notice, number, side_panel, soft
 
 ROWS = [
     ("layers", "Layers", "", 2, 12, 1, 0, "Including the half-space below"),
-    ("depth", "Depth (0 = half the zone)", "m", 0, 500, 1, 1, "Deeper than half the zone length is not supported by the data"),
+    ("depth", "Depth (0 = automatic)", "m", 0, 500, 1, 1, "0 = half the zone or section length, or half the largest pair spacing. Deeper is not supported by the data"),
     ("vs_min", "Lowest Vs", "m/s", 10, 5000, 10, 0, ""),
     ("vs_max", "Highest Vs", "m/s", 50, 6000, 50, 0, ""),
     ("max_drop", "Largest Vs drop with depth", "%", 0, 90, 5, 0, "From one layer to the next. Raise it where a soft layer lies under a stiff one."),
@@ -360,7 +360,11 @@ class SectionPage(QWidget):
         if item.column() == 1 and on != (i in self.on):
             QTimer.singleShot(0, lambda: self._toggle(i))
         elif item.column() == 2:
-            self.state.project.positions[i].use = on
+            ps = self.state.project.positions
+            for q in ps:                    # two profiles cannot fill the same place
+                if on and q is not ps[i] and abs(q.x - ps[i].x) < 0.01:
+                    q.use = False
+            ps[i].use = on
             self.state.dirty = True
             QTimer.singleShot(0, self.draw)
 
@@ -446,7 +450,7 @@ class SectionPage(QWidget):
             q, r, col = p.positions[i], p.positions[i].profile, style.SERIES[slot]
             faint = QColor(col)
             faint.setAlpha(45)
-            deepest = max(deepest, r.z[-1] if r else p.invert.depth or p.length / 2)
+            deepest = max(deepest, r.z[-1] if r else p.invert.depth or p.limits(q.curve)[1] / 2)
             if few:
                 self._to_fit(i, faint, col)
             if before:
