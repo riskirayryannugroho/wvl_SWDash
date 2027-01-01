@@ -360,10 +360,17 @@ def test_one_ensemble(win):
     assert abs(p.ensembles[0].span()[1] - 60) <= 1
     page._add_all()
     assert len(p.ensembles) == 1 + len(p.active())
+    e = p.ensembles[1 + len(p.active()) // 2]           # by default the longest side of the source, from it to the far end
+    (a, b), sx = e.span(), e.shot.sx
+    assert e.shot.rx.min() < sx < e.shot.rx.max() and (a >= sx) != (b <= sx)
+    r = p.ensembles.index(e)
+    page._put(r, 1 if a >= sx else 2, str(a + 10 if a >= sx else b - 10))
+    assert e.span() == ((a + 10, b) if a >= sx else (a, b - 10))        # the other end stays
     for r in range(len(p.ensembles) - 1, 2, -1):
         page.list.setCurrentCell(r, 0)
         page._remove()
     assert len(p.ensembles) == 3
+    p.ensembles[1].at = p.ensembles[2].at = 47.5
     win.make_images()
     wait(win)
     assert len(p.positions) == 3 and sum(q.use for q in p.positions) == 2 and "share their position" in win.what.text()

@@ -79,7 +79,7 @@ class SectionPage(QWidget):
         view = QGroupBox("Section display")
         v = QVBoxLayout(view)
         v.setContentsMargins(0, 0, 0, 0)
-        self.map = MapChoice("section", style.VS)
+        self.map = MapChoice("section", style.VS, "Jet (rainbow)")
         self.map.changed.connect(lambda: self.draw())
         v.addWidget(self.map)
         self.blend = QCheckBox("Interpolate between profiles")

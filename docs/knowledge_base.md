@@ -34,6 +34,7 @@ Made by Ray on 22 to 24 December 2026.
 | CMPCC | The procedure of Hayashi and Suzuki (2004). Revised against the full paper on 24 December 2026, at Ray's request |
 | Two-station CWTCC | The method of Ikeda and Tsuji (2020), added as a third option |
 | One Ensemble | One shot gather or a section of it gives one curve and one profile. Also for normal shot gathers prepared outside the app, one file per profile (Ray, 1 January 2027) |
+| Colours | Viridis for dispersion images, rainbow (jet) for the Vs section (Ray, 1 January 2027) |
 | Choice of method | Moving Zone, CMPCC, Two-station CWTCC and One Ensemble are options. The app shows one at a time and does not compare them |
 | Dispersion page | The input shot gather stands beside its dispersion curve |
 | Preprocessing | A step after import and geometry, with the trace tools that suit active-shot MASW |
@@ -169,7 +170,7 @@ After Ikeda and Tsuji (2020). CWTCC stands for continuous wavelet transform cros
 
 ### One Ensemble
 
-1. Take one record, or the traces between two chosen receivers.
+1. Take one record: all traces on the longest side of the shot (Ray, 1 January 2027), or those between two chosen receivers. Equal sides: the one with more live receivers.
 2. Make the phase-shift image, and pick the curve.
 3. Place the profile at the middle of the receivers used, or at a typed position.
 

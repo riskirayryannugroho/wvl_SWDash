@@ -175,15 +175,25 @@ CHOSEN = ("step", "min_offset", "max_offset", "min_shots")
 class Ensemble:
     """One Ensemble: a record, or a section of it, that gives one curve and one Vs profile."""
     shot: Shot
-    lo: float = None        # first and last receiver position, m; None = from the first, to the last
-    hi: float = None
+    lo: float = None        # first and last receiver position, m; one None = no limit on that end,
+    hi: float = None        # both None = every trace on the longest side of the source
     at: float = None        # position of the profile, m; None = middle of the receivers used
 
     def traces(self):
         """Live channels of the section (bool)."""
         s = self.shot
-        return ~s.dead & np.isfinite(s.rx) & (np.abs(s.data).max(axis=1) > 0) \
-            & (s.rx >= (-np.inf if self.lo is None else self.lo - 1e-6)) & (s.rx <= (np.inf if self.hi is None else self.hi + 1e-6))
+        live = ~s.dead & np.isfinite(s.rx) & (np.abs(s.data).max(axis=1) > 0)
+        if self.lo is None and self.hi is None:
+            return live & self._longest_side(live)
+        return live & (s.rx >= (-np.inf if self.lo is None else self.lo - 1e-6)) & (s.rx <= (np.inf if self.hi is None else self.hi + 1e-6))
+
+    def _longest_side(self, live):
+        """Channels on the side of the source that reaches the farthest. Equal sides: the one with more receivers, then the right."""
+        off = self.shot.rx - self.shot.sx
+        if not (live & (off < 0)).any() or not (live & (off > 0)).any():
+            return live                     # source at an end, outside the receivers, or without a position
+        reach = [(round(float(np.abs(off[live & on]).max()), 3), int((live & on).sum())) for on in (off <= 0, off >= 0)]
+        return off <= 0 if reach[0] > reach[1] else off >= 0
 
     def span(self):
         """First and last receiver used; NaN if there is none."""

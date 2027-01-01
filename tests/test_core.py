@@ -299,6 +299,19 @@ def test_one_ensemble_is_one_moving_zone_shot(base):
     assert q.curve.length == 23 and q.curve.spacing == 1 and q.curve.count == 24 and (q.curve.sd > 0).any()
 
 
+def test_default_section_is_the_longest_side():
+    """Without limits: every trace from the source to the far end, or the whole record if the source is not inside it."""
+    rx = np.arange(24.0)
+    def used(sx, dead=()):
+        s = Shot("s", np.ones((24, 10)), 0.001, 0.0, rx, 0 * rx, sx)
+        s.dead[list(dead)] = True
+        return Ensemble(s).span()
+    assert used(-5.0) == used(0.0) == used(30.0) == used(np.nan) == (0, 23)
+    assert used(5.5) == (6, 23) and used(16.0) == (0, 16)
+    assert used(11.5) == (12, 23) and used(11.5, dead=(20,)) == (0, 11)
+    assert used(12.5, dead=(0, 1, 2)) == (13, 23)
+
+
 def test_prepared_gathers():
     """One file is one profile: offsets in the file, the place on the line typed in. Sections may differ in length."""
     p = Project()
@@ -355,7 +368,7 @@ def test_source_inside_the_section(base):
     """Both sides are used, compared with each other, and the longest wavelength follows the distances."""
     p = copy.copy(base)
     s = p.shots[len(p.shots) // 2]
-    p.method, p.ensembles, p.image = "single", [Ensemble(s)], replace(p.image, resamples=3)
+    p.method, p.ensembles, p.image = "single", [Ensemble(s, s.rx.min(), s.rx.max())], replace(p.image, resamples=3)
     c = tasks.make_images(p).positions[0].curve
     assert c.forward is not None and c.reverse is not None and c.length == np.ptp(np.abs(s.rx - s.sx)) < np.ptp(s.rx)
     p.ensembles = [Ensemble(s, 0.0, 3.0)]

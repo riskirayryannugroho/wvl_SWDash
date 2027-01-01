@@ -128,7 +128,7 @@ Away from the change at 48 m and above the depth limit, the typical (median) Vs 
    ![Picking on the dispersion page](docs/app-dispersion.png)
 
    With **One Ensemble**, first choose what each profile is made from:
-   - Pick a record, drag the edges of the shaded section, and press **Add this section**. Repeat for other records or sections.
+   - Pick a record. The shaded section starts as all traces on the longest side of the shot. To change it, drag the edges of the section. Then press **Add this section**. Repeat for other records or sections.
    - For gathers prepared elsewhere, with one file per profile, import them and press **Add every record**. Type or paste where each profile belongs under *Profile at*. Otherwise it goes to the middle of the receivers.
 
    ![Choosing ensembles on the dispersion page](docs/app-one-ensemble.png)
@@ -227,7 +227,7 @@ CWTCC stands for continuous wavelet transform cross-coherence. A cross-coherence
 
 ### One Ensemble
 
-1. Take one record, or the section of it between two chosen receivers.
+1. Take one record, and use all traces on the longest side of the shot, or the section between two receivers that you choose.
 2. Make one phase-shift image from those traces, and pick the curve.
 3. Place the result at the middle of the receivers used (Luo et al., 2009), or where you say.
 4. Repeat for other records or sections, and join the profiles into a 2D section.

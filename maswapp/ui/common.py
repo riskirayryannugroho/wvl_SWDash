@@ -181,7 +181,7 @@ class MapChoice(QWidget):
     """Colour map list with a reverse box. The choice is kept on this computer."""
     changed = Signal()
 
-    def __init__(self, where, blue):
+    def __init__(self, where, blue, first):
         super().__init__()
         self.where, self.blue = where, blue
         lay = QHBoxLayout(self)
@@ -194,7 +194,7 @@ class MapChoice(QWidget):
             self.box.addItem(QIcon(QPixmap.fromImage(strip).scaled(60, 14)), name)
         self.box.setIconSize(QSize(60, 14))
         kept = QSettings("WVL", "SWDash")
-        self.box.setCurrentText(str(kept.value(f"{where}/map", "Blue")))
+        self.box.setCurrentText(str(kept.value(f"{where}/map", first)))
         self.flip.setChecked(kept.value(f"{where}/flip", "no") == "yes")
         lay.addWidget(self.box, 1)
         lay.addWidget(self.flip)

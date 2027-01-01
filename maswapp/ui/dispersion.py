@@ -79,14 +79,16 @@ class ImagePlot:
         self.box.stroke.connect(on_stroke)
         self.img = pg.ImageItem()
         self.img.setColorMap(style.IMAGE)
-        self.limits = [pg.PlotCurveItem(pen=pg.mkPen(style.SOFT, width=1.5, style=Qt.DashLine)) for _ in range(2)]
-        self.err = pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=0, pen=pg.mkPen("#191919", width=1))
-        self.fwd = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2), connect="finite")
-        self.rev = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2, style=Qt.DashLine), connect="finite")
+        self.limits = [pg.PlotCurveItem(pen=pg.mkPen(style.INK, width=1.5, style=Qt.DashLine), shadowPen=pg.mkPen("w", width=3)) for _ in range(2)]
+        # white under black, so that they show on dark and on light colours
+        self.errs = [pg.ErrorBarItem(x=np.zeros(1), y=np.zeros(1), height=np.zeros(1), beam=0, pen=pg.mkPen(c, width=w))
+                     for c, w in (("w", 3), (style.INK, 1))]
+        self.fwd = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2), shadowPen=pg.mkPen("w", width=5), connect="finite")
+        self.rev = pg.PlotCurveItem(pen=pg.mkPen("#6a4ce2", width=2, style=Qt.DashLine), shadowPen=pg.mkPen("w", width=5), connect="finite")
         self.smooth = pg.PlotCurveItem(pen=pg.mkPen(style.ORANGE, width=3), shadowPen=pg.mkPen("w", width=6), connect="finite")
         self.used = pg.ScatterPlotItem(size=8, pen=pg.mkPen("w", width=1), brush=style.ORANGE)
         self.unused = pg.ScatterPlotItem(size=7, pen=pg.mkPen(style.ORANGE, width=1.5), brush="w")
-        self.items = (self.img, *self.limits, self.err, self.fwd, self.rev, self.unused, self.used, self.smooth)
+        self.items = (self.img, *self.limits, *self.errs, self.fwd, self.rev, self.unused, self.used, self.smooth)
         for i in self.items:
             self.w.addItem(i)
             i.setVisible(False)
@@ -116,7 +118,8 @@ class ImagePlot:
         have = np.isfinite(c.pick)
         self.used.setData(f[ok], c.pick[ok])
         self.unused.setData(f[have & ~ok], c.pick[have & ~ok])
-        self.err.setData(x=f[ok], y=c.pick[ok], height=2 * error[ok])
+        for item in self.errs:
+            item.setData(x=f[ok], y=c.pick[ok], height=2 * error[ok])
         for item, y in ((self.fwd, c.forward), (self.rev, c.reverse)):
             item.setVisible(show_sides and y is not None)
             if y is not None:
@@ -149,7 +152,7 @@ class DispersionPage(QWidget):
         look = QGroupBox("Colours")
         lay = QVBoxLayout(look)
         lay.setContentsMargins(0, 0, 0, 0)
-        self.map = MapChoice("dispersion", style.IMAGE)
+        self.map = MapChoice("dispersion", style.IMAGE, "Viridis")
         self.map.changed.connect(self._colours)
         lay.addWidget(self.map)
         boxes.insert(0, look)
@@ -218,6 +221,7 @@ class DispersionPage(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setHighlightSections(False)     # bold titles would not fit
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
         self.table.setFixedHeight(190)
         self.table.currentCellChanged.connect(lambda r, *_: r >= 0 and state.select(r))
@@ -427,7 +431,7 @@ class DispersionPage(QWidget):
         self.list.pasted.connect(self._pasted)
         keys = QHBoxLayout()
         keys.addWidget(button("Add this section", self._add, main=True, tip="One curve and one Vs profile from the shaded traces"))
-        keys.addWidget(button("Add every record", self._add_all, tip="One profile per record, from all its traces"))
+        keys.addWidget(button("Add every record", self._add_all, tip="One profile per record, from all traces on the longest side of the shot"))
         keys.addWidget(button("Remove", self._remove, tip="Take the selected ensemble off the list. The record stays."))
         keys.addStretch(1)
         out = QWidget()
@@ -552,9 +556,9 @@ class DispersionPage(QWidget):
         self.where.setText(text)
 
     def _dragged(self, e, lo, hi):
-        x = e.shot.rx
-        # dragged over every trace means all traces, also after a later change of the geometry
-        e.lo, e.hi = (None if lo <= x.min() else round(lo, 2)), (None if hi >= x.max() else round(hi, 2))
+        # back on the longest side means the default, so that it follows a later change of the geometry
+        same = np.array_equal(Ensemble(e.shot, lo, hi).traces(), Ensemble(e.shot).traces())
+        e.lo, e.hi = (None, None) if same else (lo, hi)
         if any(e is q for q in self.state.project.ensembles):
             QTimer.singleShot(0, self._changed)     # the redraw replaces the band, so Qt must be done with it
         else:
@@ -586,7 +590,10 @@ class DispersionPage(QWidget):
     def _put(self, r, c, text):
         v = to_number(text)
         if c in (1, 2, 3) and (v is not None or not text.strip()):
-            setattr(self.state.project.ensembles[r], (None, "lo", "hi", "at")[c], v)
+            e = self.state.project.ensembles[r]
+            if c < 3 and v is not None and e.lo is None and e.hi is None:
+                e.lo, e.hi = e.span()               # one end is typed, so the other stays where it is
+            setattr(e, (None, "lo", "hi", "at")[c], v)
 
     def _typed(self, item):
         self._put(item.row(), item.column(), item.text())

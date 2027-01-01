@@ -121,7 +121,7 @@ def sections(p, demo, path):
     n = 2 if demo else 1
     fig, axes = plt.subplots(n, 1, figsize=(10, 2.3 * n + 1), sharex=True, squeeze=False, layout="constrained")
     axes = axes[:, 0]
-    look = dict(cmap="viridis", vmin=lo, vmax=hi, shading="nearest", rasterized=True)
+    look = dict(cmap="jet", vmin=lo, vmax=hi, shading="nearest", rasterized=True)
     if demo:
         t = np.array([true_vs(synth.LEFT if a < 48 else synth.RIGHT, z) for a in x]).T
         axes[0].pcolormesh(x, z, t, **look)
